@@ -116,6 +116,7 @@ public final class Sediment implements Closeable {
     private void start() throws IOException {
         versions = VersionSet.exists(storage) ? VersionSet.recover(storage) : VersionSet.empty(storage);
         List<Long> logNumbers = new ArrayList<>();
+        List<String> obsoleteLogs = new ArrayList<>();
         for (String name : storage.list()) {
             OptionalLong number = FileNames.parseAny(name);
             if (number.isPresent()) {
@@ -123,8 +124,13 @@ public final class Sediment implements Closeable {
                 versions.markFileNumberUsed(number.getAsLong());
             }
             OptionalLong logNumber = FileNames.parseLog(name);
-            if (logNumber.isPresent() && logNumber.getAsLong() >= versions.logNumber()) {
-                logNumbers.add(logNumber.getAsLong());
+            if (logNumber.isPresent()) {
+                if (logNumber.getAsLong() >= versions.logNumber()) {
+                    logNumbers.add(logNumber.getAsLong());
+                } else {
+                    // Flushed before a crash that came between the manifest edit and the delete.
+                    obsoleteLogs.add(name);
+                }
             }
         }
         Collections.sort(logNumbers);
@@ -172,6 +178,9 @@ public final class Sediment implements Closeable {
         log = new LogWriter(storage.create(FileNames.log(logNumber)));
         storage.syncDirectory();
         state = new ReadState(memtable, null, versions.current());
+        for (String name : obsoleteLogs) {
+            storage.delete(name);
+        }
     }
 
     /** What opening the database replayed and what it had to drop. */
@@ -276,6 +285,10 @@ public final class Sediment implements Closeable {
                 state = new ReadState(state.memtable, null, versions.current());
                 writeLock.notifyAll();
             }
+            // The manifest edit is durable, so the logs before the new one are no longer needed. Deleting is
+            // not synced: a log that comes back after a crash is older than the manifest's log number and is
+            // deleted again at open.
+            deleteLogsBelow(firstLogStillNeeded);
         } catch (IOException | RuntimeException e) {
             synchronized (writeLock) {
                 backgroundError = e;
@@ -302,6 +315,15 @@ public final class Sediment implements Closeable {
         }
         storage.syncDirectory();
         return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest());
+    }
+
+    private void deleteLogsBelow(long number) throws IOException {
+        for (String name : storage.list()) {
+            OptionalLong logNumber = FileNames.parseLog(name);
+            if (logNumber.isPresent() && logNumber.getAsLong() < number) {
+                storage.delete(name);
+            }
+        }
     }
 
     private void awaitStateChange() throws IOException {

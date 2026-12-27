@@ -2,6 +2,7 @@ package io.github.aadityauniyal.sediment;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,6 +88,43 @@ class FlushTest {
             for (int i = 0; i < 400; i++) {
                 assertArrayEquals(b("value" + i), db.get(b(String.format("key%04d", i))));
             }
+        }
+    }
+
+    private static long logFiles(Storage storage) throws IOException {
+        return storage.list().stream().filter(name -> name.endsWith(".log")).count();
+    }
+
+    @Test
+    void logsAreDeletedOnceTheirDataIsInATable() throws IOException {
+        SimStorage storage = new SimStorage(4);
+        try (Sediment db = Sediment.open(storage, small(false))) {
+            for (int i = 0; i < 500; i++) {
+                db.put(b(String.format("key%04d", i)), b("value" + i));
+            }
+            assertTrue(tableFiles(storage) >= 2);
+            assertEquals(1, logFiles(storage), storage.list().toString());
+        }
+    }
+
+    @Test
+    void aLogLeftBehindByACrashIsDeletedAtOpen() throws IOException {
+        SimStorage storage = new SimStorage(5);
+        try (Sediment db = Sediment.open(storage, small(false))) {
+            for (int i = 0; i < 500; i++) {
+                db.put(b(String.format("key%04d", i)), b("value" + i));
+            }
+        }
+        // As if a crash came between the manifest edit and the delete: a log older than the manifest's log number.
+        try (var file = storage.create("000001.log")) {
+            file.append(b("not a valid log record"));
+            file.sync();
+        }
+        storage.syncDirectory();
+        try (Sediment db = Sediment.open(storage, small(false))) {
+            assertEquals(1, db.recoveryReport().logsReplayed());
+            assertFalse(storage.exists("000001.log"), "stale log was not deleted");
+            assertArrayEquals(b("value499"), db.get(b("key0499")));
         }
     }
 
