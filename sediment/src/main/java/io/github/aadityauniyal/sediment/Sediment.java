@@ -7,20 +7,29 @@ import io.github.aadityauniyal.sediment.internal.LogReader;
 import io.github.aadityauniyal.sediment.internal.LogWriter;
 import io.github.aadityauniyal.sediment.internal.Lookup;
 import io.github.aadityauniyal.sediment.internal.Memtable;
+import io.github.aadityauniyal.sediment.internal.TableBuilder;
 import io.github.aadityauniyal.sediment.internal.TableCache;
 import io.github.aadityauniyal.sediment.internal.Version;
+import io.github.aadityauniyal.sediment.internal.VersionEdit;
 import io.github.aadityauniyal.sediment.internal.VersionSet;
 import io.github.aadityauniyal.sediment.storage.DiskStorage;
 import io.github.aadityauniyal.sediment.storage.ReadableFile;
 import io.github.aadityauniyal.sediment.storage.Storage;
+import io.github.aadityauniyal.sediment.storage.WritableFile;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * A Sediment database: an ordered map from byte-array keys to byte-array values.
@@ -31,8 +40,11 @@ import java.util.OptionalLong;
  * Every write gets a sequence number, and a read sees exactly the writes up to the last published sequence, so
  * the operations of a batch become visible together.
  *
+ * <p>When the memtable passes {@link Options#memtableBytes()}, it is frozen, writes move to a new log, and the
+ * frozen memtable is written to a level-0 table, on a background thread unless the options say otherwise.
+ *
  * <p>Once a write to the log fails, the log may end in an unknown state, so the database refuses further writes
- * and must be reopened.
+ * and must be reopened. A failed flush has the same effect.
  */
 public final class Sediment implements Closeable {
 
@@ -40,6 +52,8 @@ public final class Sediment implements Closeable {
     private final Options options;
     private final Object writeLock = new Object();
     private final TableCache tables;
+    /** Runs flushes one at a time; {@code null} when flushes run in the writing thread. */
+    private final ExecutorService flusher;
 
     private Closeable dbLock;
     private VersionSet versions;
@@ -49,11 +63,20 @@ public final class Sediment implements Closeable {
     private volatile long lastSequence;
     private volatile boolean closed;
     private IOException writeFailure;
+    /** Set by a failed flush, under the write lock. */
+    private Exception backgroundError;
 
     private Sediment(Storage storage, Options options) {
         this.storage = storage;
         this.options = options;
         this.tables = new TableCache(storage);
+        this.flusher = options.backgroundFlush()
+                ? Executors.newSingleThreadExecutor(task -> {
+                    Thread thread = new Thread(task, "sediment-flush");
+                    thread.setDaemon(true);
+                    return thread;
+                })
+                : null;
     }
 
     public static Sediment open(Path directory, Options options) throws IOException {
@@ -172,6 +195,7 @@ public final class Sediment implements Closeable {
             if (batch.isEmpty()) {
                 return;
             }
+            makeRoomForWrite();
             long first = lastSequence + 1;
             long last = first + batch.count() - 1;
             if (last > InternalKey.MAX_SEQUENCE) {
@@ -187,6 +211,105 @@ public final class Sediment implements Closeable {
                 throw e;
             }
             lastSequence = apply(state.memtable, batch, first);
+        }
+    }
+
+    /**
+     * Freezes a full memtable and starts its flush. If the previous flush is still running, waits for it: this is
+     * the backpressure that keeps memory bounded when writes outpace the disk. Called with the write lock held.
+     */
+    private void makeRoomForWrite() throws IOException {
+        while (true) {
+            checkWritable();
+            if (backgroundError != null) {
+                throw new IOException("a background flush failed; reopen the database", backgroundError);
+            }
+            ReadState current = state;
+            if (current.memtable.approximateBytes() < options.memtableBytes()) {
+                return;
+            }
+            if (current.immutable != null) {
+                awaitStateChange();
+                continue;
+            }
+            // Sync the old log before writes move to the new one. Otherwise, in SyncMode.NONE, a crash could keep
+            // synced writes in the new log while losing older unsynced ones: a gap in history.
+            long newLogNumber = versions.newFileNumber();
+            LogWriter newLog;
+            try {
+                log.sync();
+                newLog = new LogWriter(storage.create(FileNames.log(newLogNumber)));
+                storage.syncDirectory();
+            } catch (IOException e) {
+                writeFailure = e;
+                throw e;
+            }
+            log.close();
+            log = newLog;
+            Memtable frozen = current.memtable;
+            state = new ReadState(new Memtable(), frozen, current.version);
+            long frozenLastSequence = lastSequence;
+            if (flusher == null) {
+                flush(frozen, newLogNumber, frozenLastSequence);
+            } else {
+                flusher.execute(() -> flush(frozen, newLogNumber, frozenLastSequence));
+            }
+        }
+    }
+
+    /**
+     * Writes a frozen memtable to a level-0 table, records it in the manifest together with the first log still
+     * needed, then drops the frozen memtable from the read path. Until the manifest edit is durable, the data is
+     * still in the old log, so a crash at any point loses nothing.
+     */
+    private void flush(Memtable frozen, long firstLogStillNeeded, long frozenLastSequence) {
+        try {
+            VersionEdit edit = new VersionEdit()
+                    .setLogNumber(firstLogStillNeeded)
+                    .setLastSequence(frozenLastSequence);
+            FileMeta table = writeLevelZeroTable(frozen);
+            if (table != null) {
+                edit.addFile(0, table);
+            }
+            versions.logAndApply(edit);
+            synchronized (writeLock) {
+                state = new ReadState(state.memtable, null, versions.current());
+                writeLock.notifyAll();
+            }
+        } catch (IOException | RuntimeException e) {
+            synchronized (writeLock) {
+                backgroundError = e;
+                writeLock.notifyAll();
+            }
+        }
+    }
+
+    private FileMeta writeLevelZeroTable(Memtable memtable) throws IOException {
+        if (memtable.isEmpty()) {
+            return null;
+        }
+        long number = versions.newFileNumber();
+        TableBuilder.TableSummary summary;
+        try (WritableFile file = storage.create(FileNames.table(number))) {
+            TableBuilder builder = new TableBuilder(file, options.blockSize(), options.restartInterval(),
+                    options.bloomBitsPerKey());
+            for (Iterator<Map.Entry<InternalKey, byte[]>> it = memtable.iterator(); it.hasNext(); ) {
+                Map.Entry<InternalKey, byte[]> entry = it.next();
+                builder.add(entry.getKey().encode(), entry.getValue());
+            }
+            summary = builder.finish();
+            file.sync();
+        }
+        storage.syncDirectory();
+        return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest());
+    }
+
+    private void awaitStateChange() throws IOException {
+        try {
+            writeLock.wait();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("interrupted while waiting for a flush");
         }
     }
 
@@ -263,11 +386,16 @@ public final class Sediment implements Closeable {
             }
             closed = true;
             try {
+                // A flush in progress still needs the manifest and the storage; let it finish.
+                while (state.immutable != null && backgroundError == null) {
+                    awaitStateChange();
+                }
                 if (writeFailure == null) {
                     log.sync();
                 }
             } finally {
                 try {
+                    stopFlusher();
                     log.close();
                     tables.close();
                     versions.close();
@@ -278,8 +406,24 @@ public final class Sediment implements Closeable {
         }
     }
 
+    private void stopFlusher() throws InterruptedIOException {
+        if (flusher == null) {
+            return;
+        }
+        flusher.shutdown();
+        try {
+            if (!flusher.awaitTermination(1, TimeUnit.MINUTES)) {
+                throw new InterruptedIOException("flush thread did not stop");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("interrupted while stopping the flush thread");
+        }
+    }
+
     private void releaseAfterFailedOpen() throws IOException {
         try {
+            stopFlusher();
             tables.close();
         } finally {
             if (versions != null) {

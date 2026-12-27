@@ -41,6 +41,9 @@ class ModelTest {
         Options options = workload.random.nextBoolean()
                 ? Options.defaults()
                 : Options.defaults().withSyncMode(SyncMode.NONE);
+        // Small memtables so that most runs flush several tables and read across them. Flushing in the writing
+        // thread keeps each seed repeatable.
+        options = options.withMemtableBytes(256 + workload.random.nextInt(4096)).withBackgroundFlush(false);
         Sediment db = Sediment.open(storage, options);
         try {
             for (int step = 0; step < steps; step++) {

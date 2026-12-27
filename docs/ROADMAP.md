@@ -63,7 +63,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] SSTable reader: point lookup and iterator
 - [x] Manifest: version edits, `CURRENT`, atomic replacement
 - [x] `get` across memtables and SSTables
-- [ ] Flush the immutable memtable to a level-0 SSTable in the background
+- [x] Flush the immutable memtable to a level-0 SSTable in the background
 - [ ] Delete WAL files once their data is flushed
 - [ ] Merging iterator and `scan` with snapshots
 - [ ] Recovery from manifest plus WAL
