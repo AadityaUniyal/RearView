@@ -84,6 +84,22 @@ public final class SimStorage implements Storage {
         }
     }
 
+    /**
+     * Flips one bit of a file in place, durably, as a failing disk might: for testing that damage is caught.
+     *
+     * @param bit 0 to 7
+     */
+    public synchronized void flipBit(String name, long position, int bit) throws IOException {
+        SimFile file = live.get(Storage.checkName(name));
+        if (file == null) {
+            throw new NoSuchFileException(name);
+        }
+        if (position < 0 || position >= file.length || bit < 0 || bit > 7) {
+            throw new IllegalArgumentException("no bit " + bit + " at " + position + " in " + name);
+        }
+        file.data[(int) position] ^= (byte) (1 << bit);
+    }
+
     /** How many times any file has been synced; lets tests check that the engine syncs at all. */
     public synchronized long syncCalls() {
         return syncCalls;

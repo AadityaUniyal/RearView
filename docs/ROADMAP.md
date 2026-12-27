@@ -68,7 +68,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Merging iterator and `scan` with snapshots
 - [x] Recovery from manifest plus WAL
 - [x] Crash tests extended to crashes during flush
-- [ ] Corruption tests: flipped bytes are reported, never returned
+- [x] Corruption tests: flipped bytes are reported, never returned
 
 **Ends with:** data larger than memory, persisted in sorted files.
 
