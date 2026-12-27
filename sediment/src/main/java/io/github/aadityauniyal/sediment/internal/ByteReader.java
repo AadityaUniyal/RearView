@@ -85,6 +85,11 @@ public final class ByteReader {
         return readBytes(readVarint32());
     }
 
+    /** Offset of the next byte to read, in the underlying array. */
+    public int position() {
+        return position;
+    }
+
     public int remaining() {
         return limit - position;
     }
