@@ -360,7 +360,13 @@ public final class Sediment implements Closeable {
                 if (compaction == null) {
                     return;
                 }
-                compactor.run(compaction, version, oldestSequenceInUse());
+                long oldest;
+                long newestSnapshot;
+                synchronized (readers) {
+                    oldest = oldestSequenceInUse();
+                    newestSnapshot = newestSnapshotSequence();
+                }
+                compactor.run(compaction, version, oldest, newestSnapshot);
                 picker.compacted(compaction);
                 synchronized (writeLock) {
                     state = new ReadState(state.memtable, state.immutable, versions.current());
@@ -387,6 +393,17 @@ public final class Sediment implements Closeable {
                 oldest = Math.min(oldest, snapshot.sequence);
             }
             return oldest;
+        }
+    }
+
+    /** The sequence of the newest open snapshot, or {@code -1} if none is open. */
+    private long newestSnapshotSequence() {
+        synchronized (readers) {
+            long newest = -1;
+            for (Snapshot snapshot : liveSnapshots) {
+                newest = Math.max(newest, snapshot.sequence);
+            }
+            return newest;
         }
     }
 

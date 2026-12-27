@@ -231,6 +231,34 @@ class CompactionTest {
     }
 
     @Test
+    void aFilteredValueNeverBringsBackAnOlderOne() throws IOException {
+        Options options = deep().withCompactionFilter(
+                (key, value) -> new String(value, StandardCharsets.UTF_8).startsWith("expired"));
+        Random random = new Random(7);
+        try (Sediment db = Sediment.open(new SimStorage(7), options)) {
+            overwriteAll(db, 200, "old");
+            // Push the old values down into deeper levels.
+            for (int i = 0; i < 3000; i++) {
+                db.put(b(String.format("filler%05d", random.nextInt(3000))), b("filler-padding-padding"));
+            }
+            overwriteAll(db, 200, "expired");
+            for (int i = 0; i < 3000; i++) {
+                db.put(b(String.format("filler%05d", random.nextInt(3000))), b("filler-padding-padding"));
+            }
+            int filtered = 0;
+            for (int i = 0; i < 200; i++) {
+                byte[] value = db.get(b(String.format("key%03d", i)));
+                if (value == null) {
+                    filtered++;
+                } else {
+                    assertArrayEquals(b("expired"), value, "key" + i + " came back with an older value");
+                }
+            }
+            assertTrue(filtered > 0, "the filter never ran");
+        }
+    }
+
+    @Test
     void compactsOnABackgroundThreadOnRealDisk() throws IOException {
         DiskStorage storage = new DiskStorage(dir);
         TreeMap<byte[], byte[]> model = Workload.newModel();

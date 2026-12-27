@@ -68,8 +68,13 @@ class CompactorTest {
 
     /** Compacts the given level-0 files into level 1 and lists what level 1 then holds. */
     private List<String> compactLevelZero(long oldestSequenceInUse, FileMeta... inputs) throws IOException {
+        return compactLevelZero(oldestSequenceInUse, -1, inputs);
+    }
+
+    private List<String> compactLevelZero(long oldestSequenceInUse, long newestSnapshot, FileMeta... inputs)
+            throws IOException {
         Compaction compaction = new Compaction(0, List.of(inputs), List.of());
-        compactor.run(compaction, versions.current(), oldestSequenceInUse);
+        compactor.run(compaction, versions.current(), oldestSequenceInUse, newestSnapshot);
         List<String> result = new ArrayList<>();
         for (FileMeta file : versions.current().files(1)) {
             KvIterator it = tables.get(file.number()).iterator();
@@ -118,5 +123,37 @@ class CompactorTest {
         FileMeta newer = table(0, del("b", 7), put("c", 8));
         FileMeta older = table(0, put("b", 2));
         assertEquals(List.of("b@7 deleted", "b@2", "c@8"), compactLevelZero(6, newer, older));
+    }
+
+    /** From here on, compaction drops every value of key {@code b}. */
+    private void filterOutB() {
+        compactor = new Compactor(storage, versions, tables, Options.defaults()
+                .withCompactionFilter((key, value) -> new String(key, StandardCharsets.UTF_8).equals("b")));
+    }
+
+    @Test
+    void aFilteredValueWithNothingBelowGoesWithItsOlderVersions() throws IOException {
+        filterOutB();
+        FileMeta newer = table(0, put("b", 7), put("c", 8));
+        FileMeta older = table(0, put("b", 2));
+        assertEquals(List.of("c@8"), compactLevelZero(10, newer, older));
+    }
+
+    @Test
+    void aFilteredValueBecomesATombstoneWhileADeeperLevelHoldsItsKey() throws IOException {
+        filterOutB();
+        table(2, put("b", 1));
+        FileMeta newer = table(0, put("b", 7), put("c", 8));
+        FileMeta older = table(0, put("b", 2));
+        assertEquals(List.of("b@7 deleted", "c@8"), compactLevelZero(10, newer, older));
+    }
+
+    @Test
+    void theFilterNeverSeesWhatAnOpenSnapshotSees() throws IOException {
+        filterOutB();
+        FileMeta newer = table(0, put("b", 7), put("c", 8));
+        FileMeta older = table(0, put("b", 2));
+        // A snapshot at 7 sees b@7, so the filter leaves it; b@2 is hidden from every reader by b@7.
+        assertEquals(List.of("b@7", "c@8"), compactLevelZero(7, 7, newer, older));
     }
 }

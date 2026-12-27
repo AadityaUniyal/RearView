@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.sediment.internal;
 
+import io.github.aadityauniyal.sediment.CompactionFilter;
 import io.github.aadityauniyal.sediment.Options;
 import io.github.aadityauniyal.sediment.storage.Storage;
 import io.github.aadityauniyal.sediment.storage.WritableFile;
@@ -19,6 +20,8 @@ import java.util.List;
  *   <li>a tombstone at or below that sequence, if no deeper level holds the key: there is nothing left for it to
  *       hide. A tombstone with older data below must stay, or that data would come back.</li>
  * </ul>
+ * The application's {@link CompactionFilter} then sees each remaining value newer than every open snapshot. A
+ * value it rejects is dropped when nothing deeper holds its key, and otherwise becomes a tombstone.
  *
  * <p>Output files are cut once they reach the target size, but never between two versions of one user key. In
  * levels 1 and deeper a user key must live in exactly one file, because a lookup stops at the first file whose
@@ -40,9 +43,11 @@ public final class Compactor {
 
     /**
      * Runs {@code compaction}, picked from {@code version}, and returns the edit it recorded. Versions newer than
-     * {@code oldestSequenceInUse} are all kept.
+     * {@code oldestSequenceInUse} are all kept; the filter only sees versions newer than
+     * {@code newestSnapshotSequence} ({@code -1} with no snapshot open).
      */
-    public VersionEdit run(Compaction compaction, Version version, long oldestSequenceInUse) throws IOException {
+    public VersionEdit run(Compaction compaction, Version version, long oldestSequenceInUse,
+            long newestSnapshotSequence) throws IOException {
         VersionEdit edit = new VersionEdit();
         for (FileMeta file : compaction.inputs()) {
             edit.deleteFile(compaction.level(), file.number());
@@ -53,7 +58,7 @@ public final class Compactor {
         if (compaction.isTrivialMove()) {
             edit.addFile(compaction.outputLevel(), compaction.inputs().get(0));
         } else {
-            for (FileMeta output : writeOutputs(compaction, version, oldestSequenceInUse)) {
+            for (FileMeta output : writeOutputs(compaction, version, oldestSequenceInUse, newestSnapshotSequence)) {
                 edit.addFile(compaction.outputLevel(), output);
             }
         }
@@ -61,8 +66,9 @@ public final class Compactor {
         return edit;
     }
 
-    private List<FileMeta> writeOutputs(Compaction compaction, Version version, long oldestSequenceInUse)
-            throws IOException {
+    private List<FileMeta> writeOutputs(Compaction compaction, Version version, long oldestSequenceInUse,
+            long newestSnapshotSequence) throws IOException {
+        CompactionFilter filter = options.compactionFilter();
         List<KvIterator> sources = new ArrayList<>();
         for (FileMeta file : compaction.allInputs()) {
             sources.add(tables.get(file.number()).iterator());
@@ -86,18 +92,28 @@ public final class Compactor {
                     }
                 }
                 long sequence = InternalKey.sequenceOf(key);
+                ValueType type = InternalKey.typeOf(key);
                 boolean shadowed = newerSequence <= oldestSequenceInUse;
-                boolean deadTombstone = InternalKey.typeOf(key) == ValueType.DELETION
-                        && sequence <= oldestSequenceInUse
-                        && isBaseLevelFor(currentUserKey, compaction.outputLevel(), version);
                 newerSequence = sequence;
-                if (shadowed || deadTombstone) {
+                if (shadowed) {
+                    continue;
+                }
+                byte[] value = input.value();
+                if (type == ValueType.VALUE && filter != null && sequence > newestSnapshotSequence
+                        && filter.shouldDrop(currentUserKey, value)) {
+                    // Older versions of this key in this compaction are now shadowed, as by a tombstone.
+                    type = ValueType.DELETION;
+                    key = new InternalKey(currentUserKey, sequence, ValueType.DELETION).encode();
+                    value = new byte[0];
+                }
+                if (type == ValueType.DELETION && sequence <= oldestSequenceInUse
+                        && isBaseLevelFor(currentUserKey, compaction.outputLevel(), version)) {
                     continue;
                 }
                 if (output == null) {
                     output = new Output(versions.newFileNumber());
                 }
-                output.builder.add(key, input.value());
+                output.builder.add(key, value);
             }
             if (output != null) {
                 outputs.add(output.finish());

@@ -15,6 +15,7 @@ public final class Options {
     private long levelOneBytes = 10L << 20;
     private int levelSizeMultiplier = 10;
     private long targetFileBytes = 2L << 20;
+    private CompactionFilter compactionFilter;
 
     private Options() {
     }
@@ -31,6 +32,7 @@ public final class Options {
         copy.levelOneBytes = levelOneBytes;
         copy.levelSizeMultiplier = levelSizeMultiplier;
         copy.targetFileBytes = targetFileBytes;
+        copy.compactionFilter = compactionFilter;
         return copy;
     }
 
@@ -117,6 +119,13 @@ public final class Options {
         return copy;
     }
 
+    /** A filter compaction applies to entries it rewrites; {@code null}, the default, for none. */
+    public Options withCompactionFilter(CompactionFilter filter) {
+        Options copy = copy();
+        copy.compactionFilter = filter;
+        return copy;
+    }
+
     public SyncMode syncMode() {
         return syncMode;
     }
@@ -155,6 +164,11 @@ public final class Options {
 
     public long targetFileBytes() {
         return targetFileBytes;
+    }
+
+    /** The compaction filter, or {@code null}. */
+    public CompactionFilter compactionFilter() {
+        return compactionFilter;
     }
 
     /** Target size of {@code level}, for levels 1 and deeper. */
