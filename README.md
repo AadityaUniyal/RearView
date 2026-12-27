@@ -1,5 +1,7 @@
 # RearView
 
+[![CI](https://github.com/AadityaUniyal/RearView/actions/workflows/ci.yml/badge.svg)](https://github.com/AadityaUniyal/RearView/actions/workflows/ci.yml)
+
 **How reliable is your Delhi bus, really?**
 
 Delhi publishes where its buses are right now. RearView keeps that history and answers the question a live
