@@ -37,7 +37,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] `Storage` interface and `DiskStorage`
 - [x] `SimStorage` with tracking of synced bytes and a seeded `crash()`
 - [x] Varint and fixed-width encoding helpers
-- [ ] WAL writer: framed records with CRC32C
+- [x] WAL writer: framed records with CRC32C
 - [ ] WAL reader: stops cleanly at a torn or corrupt tail
 - [ ] Tests: torn tail at every byte offset of the last record
 - [ ] Internal keys (user key, sequence, type) and their ordering
