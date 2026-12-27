@@ -58,7 +58,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Data block builder with prefix compression and restart points
 - [x] Data block reader with binary search over restart points
 - [x] Block checksums and a corruption error
-- [ ] Bloom filter, with a test of its false-positive rate
+- [x] Bloom filter, with a test of its false-positive rate
 - [ ] SSTable writer: blocks, filter, index, footer
 - [ ] SSTable reader: point lookup and iterator
 - [ ] Manifest: version edits, `CURRENT`, atomic replacement
