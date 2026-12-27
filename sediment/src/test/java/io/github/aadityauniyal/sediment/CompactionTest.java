@@ -2,6 +2,7 @@ package io.github.aadityauniyal.sediment;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.aadityauniyal.sediment.internal.FileMeta;
@@ -13,11 +14,14 @@ import io.github.aadityauniyal.sediment.storage.Storage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -255,6 +259,42 @@ class CompactionTest {
                 }
             }
             assertTrue(filtered > 0, "the filter never ran");
+        }
+    }
+
+    @Test
+    void oldFilesAreRewrittenSoTheFilterReachesQuietLevels() throws IOException {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        AtomicBoolean expireOld = new AtomicBoolean(false);
+        Options options = deep()
+                .withClock(clock)
+                .withMaxFileAge(Duration.ofDays(1))
+                .withCompactionFilter((key, value) -> expireOld.get() && new String(key, StandardCharsets.UTF_8)
+                        .startsWith("old"));
+        try (Sediment db = Sediment.open(new SimStorage(8), options)) {
+            for (int i = 0; i < 2000; i++) {
+                db.put(b(String.format("old%05d", i)), b("recorded-long-ago-padding"));
+            }
+            for (int i = 0; i < 300; i++) {
+                db.put(b(String.format("new%05d", i % 50)), b("recent"));
+            }
+            long before = tableBytes(db);
+            // The old data now counts as expired, but no level is over its target, so nothing rewrites it.
+            expireOld.set(true);
+            for (int i = 0; i < 300; i++) {
+                db.put(b(String.format("new%05d", i % 50)), b("recent"));
+            }
+            assertArrayEquals(b("recorded-long-ago-padding"), db.get(b("old00000")));
+
+            clock.advance(Duration.ofDays(2));
+            for (int i = 0; i < 300; i++) {
+                db.put(b(String.format("new%05d", i % 50)), b("recent"));
+            }
+            for (int i = 0; i < 2000; i++) {
+                assertNull(db.get(b(String.format("old%05d", i))), "old" + i);
+            }
+            assertArrayEquals(b("recent"), db.get(b("new00007")));
+            assertTrue(tableBytes(db) < before / 4, tableBytes(db) + " bytes left of " + before);
         }
     }
 

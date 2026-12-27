@@ -155,7 +155,8 @@ public final class Compactor {
             TableBuilder.TableSummary summary = builder.finish();
             file.sync();
             file.close();
-            return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest());
+            return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest(),
+                    options.clock().millis());
         }
     }
 }

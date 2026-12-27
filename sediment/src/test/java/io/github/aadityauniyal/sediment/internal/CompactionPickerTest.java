@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import io.github.aadityauniyal.sediment.CorruptionException;
 import io.github.aadityauniyal.sediment.Options;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -102,5 +106,50 @@ class CompactionPickerTest {
     void theBottomLevelIsNeverPicked() throws CorruptionException {
         Version version = version(Version.LEVELS - 1, file(1, "a", "z", Long.MAX_VALUE / 2));
         assertNull(new CompactionPicker(OPTIONS).pick(version));
+    }
+
+    private static final long NOW = 1_000_000_000L;
+
+    private static FileMeta dated(long number, String smallest, String largest, long created) {
+        FileMeta file = file(number, smallest, largest, 10);
+        return new FileMeta(number, 10, file.smallest(), file.largest(), created);
+    }
+
+    private static CompactionPicker agingPicker() {
+        return new CompactionPicker(OPTIONS
+                .withMaxFileAge(Duration.ofMillis(1000))
+                .withClock(Clock.fixed(Instant.ofEpochMilli(NOW), ZoneOffset.UTC)));
+    }
+
+    @Test
+    void theOldestStaleDeeperFileIsRewrittenInPlace() throws CorruptionException {
+        Version version = version(
+                1, dated(1, "a", "c", NOW - 500), 1, dated(2, "d", "f", NOW - 3000),
+                3, dated(3, "a", "z", NOW - 5000));
+        Compaction compaction = agingPicker().pick(version);
+        assertEquals(3, compaction.level());
+        assertEquals(3, compaction.outputLevel());
+        assertEquals(List.of(3L), numbers(compaction.inputs()));
+        assertEquals(List.of(), numbers(compaction.nextInputs()));
+    }
+
+    @Test
+    void aStaleLevelZeroFileMovesLevelZeroDown() throws CorruptionException {
+        Version version = version(
+                0, dated(10, "a", "c", NOW - 3000), 0, dated(11, "b", "d", NOW),
+                1, dated(1, "c", "e", NOW), 1, dated(2, "x", "z", NOW));
+        Compaction compaction = agingPicker().pick(version);
+        assertEquals(0, compaction.level());
+        assertEquals(1, compaction.outputLevel());
+        assertEquals(List.of(10L, 11L), numbers(compaction.inputs()));
+        assertEquals(List.of(1L), numbers(compaction.nextInputs()));
+    }
+
+    @Test
+    void freshFilesOrNoMaximumAgeMeanNothingToDo() throws CorruptionException {
+        Version version = version(1, dated(1, "a", "c", NOW - 999), 2, dated(2, "a", "c", 0));
+        assertNull(new CompactionPicker(OPTIONS).pick(version));
+        Version fresh = version(1, dated(1, "a", "c", NOW - 999));
+        assertNull(agingPicker().pick(fresh));
     }
 }

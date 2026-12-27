@@ -1,5 +1,7 @@
 package io.github.aadityauniyal.sediment;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Objects;
 
 /** Settings for opening a database. Immutable: each {@code with...} method returns a changed copy. */
@@ -16,6 +18,8 @@ public final class Options {
     private int levelSizeMultiplier = 10;
     private long targetFileBytes = 2L << 20;
     private CompactionFilter compactionFilter;
+    private Duration maxFileAge;
+    private Clock clock = Clock.systemUTC();
 
     private Options() {
     }
@@ -33,6 +37,8 @@ public final class Options {
         copy.levelSizeMultiplier = levelSizeMultiplier;
         copy.targetFileBytes = targetFileBytes;
         copy.compactionFilter = compactionFilter;
+        copy.maxFileAge = maxFileAge;
+        copy.clock = clock;
         return copy;
     }
 
@@ -126,6 +132,27 @@ public final class Options {
         return copy;
     }
 
+    /**
+     * Rewrites any table file older than {@code age} when no level needs compacting, so that dropped versions,
+     * tombstones and the compaction filter reach data in levels that are otherwise never compacted. {@code null},
+     * the default, turns this off. Checked after each flush and at open.
+     */
+    public Options withMaxFileAge(Duration age) {
+        if (age != null && (age.isNegative() || age.isZero())) {
+            throw new IllegalArgumentException("maximum file age must be positive");
+        }
+        Options copy = copy();
+        copy.maxFileAge = age;
+        return copy;
+    }
+
+    /** The clock that dates table files; tests replace it. */
+    public Options withClock(Clock clock) {
+        Options copy = copy();
+        copy.clock = Objects.requireNonNull(clock, "clock");
+        return copy;
+    }
+
     public SyncMode syncMode() {
         return syncMode;
     }
@@ -169,6 +196,15 @@ public final class Options {
     /** The compaction filter, or {@code null}. */
     public CompactionFilter compactionFilter() {
         return compactionFilter;
+    }
+
+    /** The maximum age of a table file before it is rewritten, or {@code null} for none. */
+    public Duration maxFileAge() {
+        return maxFileAge;
+    }
+
+    public Clock clock() {
+        return clock;
     }
 
     /** Target size of {@code level}, for levels 1 and deeper. */

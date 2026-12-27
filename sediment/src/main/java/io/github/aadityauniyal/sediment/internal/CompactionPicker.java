@@ -18,7 +18,13 @@ import java.util.List;
  *   <li>Deeper levels: one file, taken in key order after the last one compacted from that level, so that over
  *       time every part of the key space is compacted.</li>
  * </ul>
- * In both cases the overlapping files of the next level join the compaction. The bottom level is never picked.
+ * In both cases the overlapping files of the next level join the compaction. The bottom level is never picked
+ * this way.
+ *
+ * <p>With {@link Options#maxFileAge()} set and no level over its target, the oldest file past that age is
+ * rewritten: a deeper file in place, a level-0 file by compacting level 0. Without this, data in a level that
+ * stays within its target, the bottom level above all, is never rewritten, so neither dropped versions nor the
+ * compaction filter would ever reach it.
  */
 public final class CompactionPicker {
 
@@ -53,9 +59,43 @@ public final class CompactionPicker {
             }
         }
         if (best < 0) {
+            return pickByAge(version);
+        }
+        if (best == 0) {
+            return levelZeroCompaction(version);
+        }
+        return withOverlaps(version, best, List.of(nextFileAfterPointer(version, best)));
+    }
+
+    private Compaction pickByAge(Version version) {
+        if (options.maxFileAge() == null) {
             return null;
         }
-        List<FileMeta> inputs = best == 0 ? version.files(0) : List.of(nextFileAfterPointer(version, best));
+        long cutoff = options.clock().millis() - options.maxFileAge().toMillis();
+        FileMeta oldest = null;
+        int oldestLevel = -1;
+        for (int level = 0; level < Version.LEVELS; level++) {
+            for (FileMeta file : version.files(level)) {
+                if (file.createdMillis() < cutoff && (oldest == null || file.createdMillis() < oldest.createdMillis())) {
+                    oldest = file;
+                    oldestLevel = level;
+                }
+            }
+        }
+        if (oldest == null) {
+            return null;
+        }
+        if (oldestLevel > 0) {
+            return Compaction.inPlace(oldestLevel, oldest);
+        }
+        return levelZeroCompaction(version);
+    }
+
+    private static Compaction levelZeroCompaction(Version version) {
+        return withOverlaps(version, 0, version.files(0));
+    }
+
+    private static Compaction withOverlaps(Version version, int level, List<FileMeta> inputs) {
         byte[] smallest = null;
         byte[] largest = null;
         for (FileMeta file : inputs) {
@@ -64,12 +104,12 @@ public final class CompactionPicker {
             smallest = smallest == null || Bytes.compare(low, smallest) < 0 ? low : smallest;
             largest = largest == null || Bytes.compare(high, largest) > 0 ? high : largest;
         }
-        return new Compaction(best, inputs, version.overlapping(best + 1, smallest, largest));
+        return new Compaction(level, inputs, version.overlapping(level + 1, smallest, largest));
     }
 
     /** Records that {@code compaction} ran, so the next pick from its level moves on through the key space. */
     public void compacted(Compaction compaction) {
-        if (compaction.level() > 0) {
+        if (compaction.level() > 0 && compaction.outputLevel() != compaction.level()) {
             byte[] largest = null;
             for (FileMeta file : compaction.inputs()) {
                 byte[] key = InternalKey.userKeyOf(file.largest());

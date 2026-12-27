@@ -2,15 +2,23 @@ package io.github.aadityauniyal.sediment.internal;
 
 import io.github.aadityauniyal.sediment.Bytes;
 
-/** A table file in the database: its number, size, and smallest and largest encoded internal keys. */
+/**
+ * A table file in the database: its number, size, smallest and largest encoded internal keys, and when it was
+ * written, in milliseconds since the epoch ({@code 0} if unknown).
+ */
 public final class FileMeta {
 
     private final long number;
     private final long size;
     private final byte[] smallest;
     private final byte[] largest;
+    private final long createdMillis;
 
     public FileMeta(long number, long size, byte[] smallest, byte[] largest) {
+        this(number, size, smallest, largest, 0);
+    }
+
+    public FileMeta(long number, long size, byte[] smallest, byte[] largest, long createdMillis) {
         if (smallest.length < 8 || largest.length < 8) {
             throw new IllegalArgumentException("bounds must be encoded internal keys");
         }
@@ -18,6 +26,11 @@ public final class FileMeta {
         this.size = size;
         this.smallest = smallest.clone();
         this.largest = largest.clone();
+        this.createdMillis = createdMillis;
+    }
+
+    public long createdMillis() {
+        return createdMillis;
     }
 
     public long number() {

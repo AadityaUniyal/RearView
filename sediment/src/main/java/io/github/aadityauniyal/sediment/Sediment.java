@@ -520,7 +520,8 @@ public final class Sediment implements Closeable {
             file.sync();
         }
         storage.syncDirectory();
-        return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest());
+        return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest(),
+                options.clock().millis());
     }
 
     private void deleteLogsBelow(long number) throws IOException {

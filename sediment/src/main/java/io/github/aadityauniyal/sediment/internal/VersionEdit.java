@@ -17,6 +17,8 @@ public final class VersionEdit {
     private static final int LAST_SEQUENCE = 3;
     private static final int NEW_FILE = 4;
     private static final int DELETED_FILE = 5;
+    /** A new file with the time it was written; replaces {@link #NEW_FILE}, which is still read. */
+    private static final int NEW_FILE_WITH_TIME = 6;
 
     private Long logNumber;
     private Long nextFileNumber;
@@ -88,12 +90,13 @@ public final class VersionEdit {
         }
         for (LevelFile added : newFiles) {
             FileMeta file = added.file();
-            writer.writeVarint32(NEW_FILE)
+            writer.writeVarint32(NEW_FILE_WITH_TIME)
                     .writeVarint32(added.level())
                     .writeVarint64(file.number())
                     .writeVarint64(file.size())
                     .writeLengthPrefixed(file.smallest())
-                    .writeLengthPrefixed(file.largest());
+                    .writeLengthPrefixed(file.largest())
+                    .writeVarint64(file.createdMillis());
         }
         return writer.toByteArray();
     }
@@ -116,7 +119,8 @@ public final class VersionEdit {
                 case DELETED_FILE:
                     edit.deletedFiles.add(new long[] {level(reader), reader.readVarint64()});
                     break;
-                case NEW_FILE: {
+                case NEW_FILE:
+                case NEW_FILE_WITH_TIME: {
                     int level = level(reader);
                     long number = reader.readVarint64();
                     long size = reader.readVarint64();
@@ -125,7 +129,8 @@ public final class VersionEdit {
                     if (smallest.length < 8 || largest.length < 8) {
                         throw new CorruptionException("file bounds are not internal keys");
                     }
-                    edit.newFiles.add(new LevelFile(level, new FileMeta(number, size, smallest, largest)));
+                    long created = tag == NEW_FILE_WITH_TIME ? reader.readVarint64() : 0;
+                    edit.newFiles.add(new LevelFile(level, new FileMeta(number, size, smallest, largest, created)));
                     break;
                 }
                 default:

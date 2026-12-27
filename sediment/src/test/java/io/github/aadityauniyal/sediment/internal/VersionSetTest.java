@@ -181,4 +181,21 @@ class VersionSetTest {
     private static List<Long> numbers(List<FileMeta> files) {
         return files.stream().map(FileMeta::number).collect(java.util.stream.Collectors.toList());
     }
+
+    @Test
+    void fileTimesRoundTripAndFilesFromOlderManifestsReadAsUndated() throws CorruptionException {
+        FileMeta dated = new FileMeta(7, 100, file(7, "a", 1, "b", 1).smallest(), file(7, "a", 1, "b", 1).largest(),
+                1_700_000_000_000L);
+        VersionEdit decoded = VersionEdit.decode(new VersionEdit().addFile(2, dated).encode());
+        assertEquals(1_700_000_000_000L, decoded.newFiles().get(0).file().createdMillis());
+
+        // The original new-file entry, tag 4, has no time.
+        byte[] old = new ByteWriter()
+                .writeVarint32(4).writeVarint32(2).writeVarint64(7).writeVarint64(100)
+                .writeLengthPrefixed(dated.smallest()).writeLengthPrefixed(dated.largest())
+                .toByteArray();
+        FileMeta undated = VersionEdit.decode(old).newFiles().get(0).file();
+        assertEquals(7, undated.number());
+        assertEquals(0, undated.createdMillis());
+    }
 }
