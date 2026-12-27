@@ -12,7 +12,8 @@ import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
 /**
- * Crashes the simulated disk at random points and checks what the database comes back with.
+ * Crashes the simulated disk at random points and checks what the database comes back with. Memtables are small,
+ * so most runs flush several times and crashes land before, after and inside flushes.
  *
  * <ul>
  *   <li>{@link SyncMode#EVERY_BATCH}: exactly every write that returned. Nothing lost, nothing invented.</li>
@@ -24,6 +25,14 @@ class CrashTest {
 
     static final int SEEDS = 300;
     static final int STEPS = 120;
+
+    /** Small memtables, flushed in the writing thread so that every run is repeatable. */
+    static Options flushOften(Workload workload, SyncMode mode) {
+        return Options.defaults()
+                .withSyncMode(mode)
+                .withMemtableBytes(256 + workload.random.nextInt(2048))
+                .withBackgroundFlush(false);
+    }
 
     @Test
     void everyBatchModeKeepsEveryAcknowledgedWrite() throws IOException {
@@ -41,7 +50,7 @@ class CrashTest {
         for (long seed = 0; seed < SEEDS; seed++) {
             Workload workload = new Workload(seed);
             SimStorage storage = new SimStorage(seed);
-            Options options = Options.defaults().withSyncMode(SyncMode.NONE);
+            Options options = flushOften(workload, SyncMode.NONE);
 
             List<TreeMap<byte[], byte[]>> history = new ArrayList<>();
             history.add(Workload.newModel());
@@ -85,6 +94,85 @@ class CrashTest {
         }
     }
 
+    /**
+     * Crashes in the middle of the engine's own work: inside a write, a log switch, a flush or an open. A write
+     * that throws because of the crash may or may not have happened, so either outcome is accepted for it; every
+     * write that returned must survive.
+     */
+    @Test
+    void crashesDuringWritesFlushesAndOpensKeepEveryAcknowledgedWrite() throws IOException {
+        int crashes = 0;
+        int crashesInFlush = 0;
+        for (long seed = 0; seed < SEEDS; seed++) {
+            Workload workload = new Workload(seed);
+            SimStorage disk = new SimStorage(seed);
+            Options options = flushOften(workload, SyncMode.EVERY_BATCH);
+            TreeMap<byte[], byte[]> model = Workload.newModel();
+            Sediment db = openThroughCrashes(disk, options, workload);
+            for (int step = 0; step < STEPS; step++) {
+                if (workload.random.nextInt(10) == 0) {
+                    disk.crashAfter(1 + workload.random.nextInt(40));
+                }
+                WriteBatch batch = workload.batch();
+                try {
+                    db.write(batch);
+                    Workload.apply(batch, model);
+                    continue;
+                } catch (IOException e) {
+                    if (!isPowerCut(e)) {
+                        throw new AssertionError("seed " + seed + ", step " + step + ": write failed", e);
+                    }
+                    crashes++;
+                    if (e.getMessage().contains("flush")) {
+                        crashesInFlush++;
+                    }
+                }
+                TreeMap<byte[], byte[]> withBatch = new TreeMap<>(model);
+                Workload.apply(batch, withBatch);
+                try {
+                    db = openThroughCrashes(disk, options, workload);
+                } catch (CorruptionException e) {
+                    fail("seed " + seed + ", step " + step + ": reopen after a crash failed: " + e.getMessage());
+                }
+                if (Workload.sameContents(db, withBatch, workload.keys)) {
+                    model = withBatch;
+                } else if (!Workload.sameContents(db, model, workload.keys)) {
+                    fail("seed " + seed + ", step " + step + ": acknowledged writes missing or wrong after a crash");
+                }
+            }
+            disk.disarm();
+            db.close();
+        }
+        // Guards the test itself: the crashes must land, and some of them inside flushes.
+        assertTrue(crashes > SEEDS / 2, "only " + crashes + " crashes");
+        assertTrue(crashesInFlush > 0, "no crash landed inside a flush");
+    }
+
+    /** Opens the database, sometimes with a crash armed to land during the open itself; then opens it again. */
+    private static Sediment openThroughCrashes(SimStorage disk, Options options, Workload workload)
+            throws IOException {
+        if (workload.random.nextInt(3) == 0) {
+            disk.crashAfter(1 + workload.random.nextInt(12));
+        }
+        try {
+            return Sediment.open(disk, options);
+        } catch (IOException e) {
+            if (!isPowerCut(e)) {
+                throw e;
+            }
+            return Sediment.open(disk, options);
+        }
+    }
+
+    private static boolean isPowerCut(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SimStorage.PowerCut) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Test
     void crashesActuallyLoseUnsyncedData() throws IOException {
         // Guards the test itself: if crashes never lost anything, the checks above would prove nothing.
@@ -110,7 +198,8 @@ class CrashTest {
      */
     static String checkEveryBatchMode(Storage storage, SimStorage disk, Workload workload) throws IOException {
         TreeMap<byte[], byte[]> model = Workload.newModel();
-        Sediment db = Sediment.open(storage, Options.defaults());
+        Options options = flushOften(workload, SyncMode.EVERY_BATCH);
+        Sediment db = Sediment.open(storage, options);
         for (int step = 0; step < STEPS; step++) {
             if (workload.random.nextInt(100) < 90) {
                 WriteBatch batch = workload.batch();
@@ -119,7 +208,7 @@ class CrashTest {
             } else {
                 disk.crash();
                 try {
-                    db = Sediment.open(storage, Options.defaults());
+                    db = Sediment.open(storage, options);
                 } catch (CorruptionException e) {
                     // Detected damage is still a broken guarantee: acknowledged writes cannot be read back.
                     return "seed " + workload.seed + ", step " + step + ": reopen after a crash failed: "

@@ -25,6 +25,9 @@ import java.util.Set;
  * </ul>
  * Every handle opened before a crash stops working, as if the process had died. The randomness comes from a
  * seed, so any failing crash can be replayed exactly.
+ *
+ * <p>{@link #crashAfter(long)} arms a crash in the middle of the engine's work: the chosen operation does not
+ * happen, the disk crashes, and the operation throws {@link PowerCut}.
  */
 public final class SimStorage implements Storage {
 
@@ -34,6 +37,8 @@ public final class SimStorage implements Storage {
     private final Set<String> locks = new HashSet<>();
     private int generation;
     private long syncCalls;
+    /** Mutating operations left before an armed crash; negative when none is armed. */
+    private long operationsUntilCrash = -1;
 
     public SimStorage(long seed) {
         this.random = new Random(seed);
@@ -55,13 +60,39 @@ public final class SimStorage implements Storage {
         durable = new HashMap<>(survivors);
     }
 
+    /**
+     * Crashes the disk during the {@code operations}-th mutating operation from now (create, append, sync,
+     * delete, rename, directory sync). That operation throws {@link PowerCut}; later ones run normally.
+     */
+    public synchronized void crashAfter(long operations) {
+        if (operations < 1) {
+            throw new IllegalArgumentException("operations must be at least 1");
+        }
+        operationsUntilCrash = operations;
+    }
+
+    /** Disarms a crash set by {@link #crashAfter(long)} that has not happened yet. */
+    public synchronized void disarm() {
+        operationsUntilCrash = -1;
+    }
+
+    private void tick() throws PowerCut {
+        if (operationsUntilCrash > 0 && --operationsUntilCrash == 0) {
+            operationsUntilCrash = -1;
+            crash();
+            throw new PowerCut();
+        }
+    }
+
     /** How many times any file has been synced; lets tests check that the engine syncs at all. */
     public synchronized long syncCalls() {
         return syncCalls;
     }
 
     @Override
-    public synchronized WritableFile create(String name) {
+    public synchronized WritableFile create(String name) throws IOException {
+        Storage.checkName(name);
+        tick();
         SimFile file = new SimFile(new byte[0]);
         live.put(Storage.checkName(name), file);
         return new SimWritableFile(file, generation);
@@ -90,6 +121,7 @@ public final class SimStorage implements Storage {
 
     @Override
     public synchronized void delete(String name) throws IOException {
+        tick();
         if (live.remove(Storage.checkName(name)) == null) {
             throw new NoSuchFileException(name);
         }
@@ -97,6 +129,7 @@ public final class SimStorage implements Storage {
 
     @Override
     public synchronized void rename(String from, String to) throws IOException {
+        tick();
         SimFile file = live.remove(Storage.checkName(from));
         if (file == null) {
             throw new NoSuchFileException(from);
@@ -105,7 +138,8 @@ public final class SimStorage implements Storage {
     }
 
     @Override
-    public synchronized void syncDirectory() {
+    public synchronized void syncDirectory() throws IOException {
+        tick();
         durable = new HashMap<>(live);
     }
 
@@ -128,6 +162,7 @@ public final class SimStorage implements Storage {
 
     @Override
     public synchronized void syncFile(String name) throws IOException {
+        tick();
         SimFile file = live.get(Storage.checkName(name));
         if (file == null) {
             throw new NoSuchFileException(name);
@@ -139,6 +174,15 @@ public final class SimStorage implements Storage {
     private synchronized void checkAlive(int handleGeneration) throws IOException {
         if (handleGeneration != generation) {
             throw new IOException("storage crashed; this handle is gone");
+        }
+    }
+
+    /** Thrown by the operation during which an armed crash happened. */
+    public static final class PowerCut extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        PowerCut() {
+            super("simulated power cut");
         }
     }
 
@@ -168,6 +212,7 @@ public final class SimStorage implements Storage {
         public void append(byte[] bytes, int offset, int length) throws IOException {
             synchronized (SimStorage.this) {
                 checkAlive(handleGeneration);
+                tick();
                 if (file.length + length > file.data.length) {
                     file.data = Arrays.copyOf(file.data, Math.max(file.length + length, file.data.length * 2));
                 }
@@ -180,6 +225,7 @@ public final class SimStorage implements Storage {
         public void sync() throws IOException {
             synchronized (SimStorage.this) {
                 checkAlive(handleGeneration);
+                tick();
                 file.syncedLength = file.length;
                 syncCalls++;
             }
