@@ -33,12 +33,23 @@ public final class Compactor {
     private final VersionSet versions;
     private final TableCache tables;
     private final Options options;
+    private final boolean dropTombstonesEarly;
 
     public Compactor(Storage storage, VersionSet versions, TableCache tables, Options options) {
+        this(storage, versions, tables, options, false);
+    }
+
+    /**
+     * With {@code dropTombstonesEarly}, a planted bug for the negative-control tests: tombstones are dropped even
+     * when a deeper level may hold their key.
+     */
+    public Compactor(Storage storage, VersionSet versions, TableCache tables, Options options,
+            boolean dropTombstonesEarly) {
         this.storage = storage;
         this.versions = versions;
         this.tables = tables;
         this.options = options;
+        this.dropTombstonesEarly = dropTombstonesEarly;
     }
 
     /**
@@ -107,7 +118,7 @@ public final class Compactor {
                     value = new byte[0];
                 }
                 if (type == ValueType.DELETION && sequence <= oldestSequenceInUse
-                        && isBaseLevelFor(currentUserKey, compaction.outputLevel(), version)) {
+                        && (dropTombstonesEarly || isBaseLevelFor(currentUserKey, compaction.outputLevel(), version))) {
                     continue;
                 }
                 if (output == null) {

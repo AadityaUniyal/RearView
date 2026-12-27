@@ -7,6 +7,7 @@ import io.github.aadityauniyal.sediment.storage.Storage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,6 +40,11 @@ class ModelTest {
     }
 
     private static void run(Workload workload, Storage storage, int steps) throws IOException {
+        run(workload, storage, steps, UnaryOperator.identity());
+    }
+
+    /** Runs the model test with {@code adjust} applied to the options; the negative controls plant bugs this way. */
+    static void run(Workload workload, Storage storage, int steps, UnaryOperator<Options> adjust) throws IOException {
         TreeMap<byte[], byte[]> model = Workload.newModel();
         Options options = workload.random.nextBoolean()
                 ? Options.defaults()
@@ -48,9 +54,10 @@ class ModelTest {
         options = options.withMemtableBytes(256 + workload.random.nextInt(4096))
                 .withLevelZeroCompactionTrigger(2 + workload.random.nextInt(3))
                 .withTargetFileBytes(512 + workload.random.nextInt(4096))
-                .withLevelOneBytes(2048 + workload.random.nextInt(8192))
+                .withLevelOneBytes(128 + workload.random.nextInt(1024))
                 .withLevelSizeMultiplier(2 + workload.random.nextInt(3))
                 .withBackgroundWork(false);
+        options = adjust.apply(options);
         Sediment db = Sediment.open(storage, options);
         // At most one open snapshot, with a copy of the model as it was when the snapshot was taken.
         Snapshot snapshot = null;

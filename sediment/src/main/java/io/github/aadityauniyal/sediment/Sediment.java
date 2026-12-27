@@ -246,7 +246,7 @@ public final class Sediment implements Closeable {
                 storage.delete(FileNames.table(number));
             }
         }
-        compactor = new Compactor(storage, versions, tables, options);
+        compactor = new Compactor(storage, versions, tables, options, options.dropsTombstonesEarly());
         if (background == null) {
             runCompactions();
         } else {

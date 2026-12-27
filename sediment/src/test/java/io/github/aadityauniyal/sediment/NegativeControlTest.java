@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.aadityauniyal.sediment.storage.SimStorage;
 import java.io.IOException;
+import org.opentest4j.AssertionFailedError;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -27,6 +28,23 @@ class NegativeControlTest {
         // Some seeds may never crash after an unsynced write, but most must expose the bug.
         assertTrue(caught > CrashTest.SEEDS / 2, "missing fsync caught in only " + caught + " of "
                 + CrashTest.SEEDS + " seeds; first: " + example);
+    }
+
+    @Test
+    void modelTestCatchesTombstonesDroppedTooEarly() throws IOException {
+        int caught = 0;
+        String example = null;
+        for (long seed = 0; seed < 50; seed++) {
+            try {
+                ModelTest.run(new Workload(seed), new SimStorage(seed), 300, Options::withTombstonesDroppedEarlyForTesting);
+            } catch (AssertionFailedError e) {
+                caught++;
+                example = example == null ? e.getMessage() : example;
+            }
+        }
+        // A deleted value only comes back if an older version sits in a deeper level when its tombstone is dropped.
+        assertTrue(caught > 10, "early tombstone drops caught in only " + caught + " of 50 seeds");
+        System.out.println("Example of a caught early tombstone drop: " + example);
     }
 
     @Test

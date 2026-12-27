@@ -22,6 +22,8 @@ public final class Options {
     private CompactionFilter compactionFilter;
     private Duration maxFileAge;
     private Clock clock = Clock.systemUTC();
+    /** A planted bug for the negative-control tests; never set outside them. */
+    private boolean dropTombstonesEarly;
 
     private Options() {
     }
@@ -43,6 +45,7 @@ public final class Options {
         copy.compactionFilter = compactionFilter;
         copy.maxFileAge = maxFileAge;
         copy.clock = clock;
+        copy.dropTombstonesEarly = dropTombstonesEarly;
         return copy;
     }
 
@@ -251,6 +254,20 @@ public final class Options {
             bytes *= levelSizeMultiplier;
         }
         return bytes >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) bytes;
+    }
+
+    /**
+     * Plants a bug for the negative-control tests: compaction drops tombstones even when a deeper level may still
+     * hold the key, so deleted values can come back. Package-private so that only tests in this package reach it.
+     */
+    Options withTombstonesDroppedEarlyForTesting() {
+        Options copy = copy();
+        copy.dropTombstonesEarly = true;
+        return copy;
+    }
+
+    boolean dropsTombstonesEarly() {
+        return dropTombstonesEarly;
     }
 
     private static void requirePositive(long value, String what) {
