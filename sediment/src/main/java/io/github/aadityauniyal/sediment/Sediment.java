@@ -29,6 +29,7 @@ import java.util.Objects;
 public final class Sediment implements Closeable {
 
     private final Storage storage;
+    private final Options options;
     private final Object writeLock = new Object();
     private final Memtable memtable = new Memtable();
 
@@ -38,8 +39,9 @@ public final class Sediment implements Closeable {
     private volatile boolean closed;
     private IOException writeFailure;
 
-    private Sediment(Storage storage) {
+    private Sediment(Storage storage, Options options) {
         this.storage = storage;
+        this.options = options;
     }
 
     public static Sediment open(Path directory, Options options) throws IOException {
@@ -48,7 +50,7 @@ public final class Sediment implements Closeable {
 
     public static Sediment open(Storage storage, Options options) throws IOException {
         Objects.requireNonNull(options, "options");
-        Sediment db = new Sediment(storage);
+        Sediment db = new Sediment(storage, options);
         db.start();
         return db;
     }
@@ -128,7 +130,9 @@ public final class Sediment implements Closeable {
             }
             try {
                 log.add(batch.encode(first));
-                log.sync();
+                if (options.syncMode() == SyncMode.EVERY_BATCH) {
+                    log.sync();
+                }
             } catch (IOException e) {
                 writeFailure = e;
                 throw e;
@@ -154,6 +158,23 @@ public final class Sediment implements Closeable {
         return lookup.state() == Memtable.Lookup.State.FOUND ? lookup.value().clone() : null;
     }
 
+    /** Makes every write so far durable. Needed only with {@link SyncMode#NONE}. */
+    public void sync() throws IOException {
+        synchronized (writeLock) {
+            checkOpen();
+            if (writeFailure != null) {
+                throw new IOException("an earlier write failed; reopen the database", writeFailure);
+            }
+            try {
+                log.sync();
+            } catch (IOException e) {
+                writeFailure = e;
+                throw e;
+            }
+        }
+    }
+
+    /** Syncs the log, unless a write already failed, and releases the database. */
     @Override
     public void close() throws IOException {
         synchronized (writeLock) {
@@ -161,7 +182,13 @@ public final class Sediment implements Closeable {
                 return;
             }
             closed = true;
-            log.close();
+            try {
+                if (writeFailure == null) {
+                    log.sync();
+                }
+            } finally {
+                log.close();
+            }
         }
     }
 
