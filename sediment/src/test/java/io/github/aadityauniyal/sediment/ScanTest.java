@@ -31,7 +31,7 @@ class ScanTest {
     }
 
     private static Sediment open(SimStorage storage) throws IOException {
-        return Sediment.open(storage, Options.defaults().withMemtableBytes(512).withBackgroundFlush(false));
+        return Sediment.open(storage, Options.defaults().withMemtableBytes(512).withBackgroundWork(false));
     }
 
     @Test

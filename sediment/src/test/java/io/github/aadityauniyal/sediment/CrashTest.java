@@ -31,7 +31,7 @@ class CrashTest {
         return Options.defaults()
                 .withSyncMode(mode)
                 .withMemtableBytes(256 + workload.random.nextInt(2048))
-                .withBackgroundFlush(false);
+                .withBackgroundWork(false);
     }
 
     @Test

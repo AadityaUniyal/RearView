@@ -20,7 +20,7 @@ class TableRecoveryTest {
     }
 
     private static Options small() {
-        return Options.defaults().withMemtableBytes(1024).withBackgroundFlush(false);
+        return Options.defaults().withMemtableBytes(1024).withBackgroundWork(false);
     }
 
     private static long logFiles(SimStorage storage) throws IOException {

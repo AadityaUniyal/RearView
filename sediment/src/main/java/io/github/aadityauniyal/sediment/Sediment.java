@@ -77,7 +77,7 @@ public final class Sediment implements Closeable {
         this.storage = storage;
         this.options = options;
         this.tables = new TableCache(storage);
-        this.flusher = options.backgroundFlush()
+        this.flusher = options.backgroundWork()
                 ? Executors.newSingleThreadExecutor(task -> {
                     Thread thread = new Thread(task, "sediment-flush");
                     thread.setDaemon(true);

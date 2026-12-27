@@ -29,7 +29,7 @@ class FlushTest {
     }
 
     private static Options small(boolean background) {
-        return Options.defaults().withMemtableBytes(2048).withBackgroundFlush(background);
+        return Options.defaults().withMemtableBytes(2048).withBackgroundWork(background);
     }
 
     @Test

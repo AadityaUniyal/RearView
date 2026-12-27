@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.sediment.internal;
 
+import io.github.aadityauniyal.sediment.Bytes;
 import io.github.aadityauniyal.sediment.CorruptionException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +36,26 @@ public final class Version {
             count += level.size();
         }
         return count;
+    }
+
+    public long bytes(int level) {
+        long bytes = 0;
+        for (FileMeta file : levels.get(level)) {
+            bytes += file.size();
+        }
+        return bytes;
+    }
+
+    /** The files in {@code level} whose user-key range meets {@code [smallestUserKey, largestUserKey]}. */
+    public List<FileMeta> overlapping(int level, byte[] smallestUserKey, byte[] largestUserKey) {
+        List<FileMeta> result = new ArrayList<>();
+        for (FileMeta file : levels.get(level)) {
+            if (Bytes.compare(InternalKey.userKeyOf(file.largest()), smallestUserKey) >= 0
+                    && Bytes.compare(InternalKey.userKeyOf(file.smallest()), largestUserKey) <= 0) {
+                result.add(file);
+            }
+        }
+        return result;
     }
 
     /** This version with {@code edit} applied. */

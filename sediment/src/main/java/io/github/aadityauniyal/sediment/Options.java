@@ -5,65 +5,116 @@ import java.util.Objects;
 /** Settings for opening a database. Immutable: each {@code with...} method returns a changed copy. */
 public final class Options {
 
-    private final SyncMode syncMode;
-    private final long memtableBytes;
-    private final int blockSize;
-    private final int restartInterval;
-    private final int bloomBitsPerKey;
-    private final boolean backgroundFlush;
+    private SyncMode syncMode = SyncMode.EVERY_BATCH;
+    private long memtableBytes = 4L << 20;
+    private int blockSize = 4096;
+    private int restartInterval = 16;
+    private int bloomBitsPerKey = 10;
+    private boolean backgroundWork = true;
+    private int levelZeroCompactionTrigger = 4;
+    private long levelOneBytes = 10L << 20;
+    private int levelSizeMultiplier = 10;
+    private long targetFileBytes = 2L << 20;
 
-    private Options(SyncMode syncMode, long memtableBytes, int blockSize, int restartInterval, int bloomBitsPerKey,
-            boolean backgroundFlush) {
-        this.syncMode = syncMode;
-        this.memtableBytes = memtableBytes;
-        this.blockSize = blockSize;
-        this.restartInterval = restartInterval;
-        this.bloomBitsPerKey = bloomBitsPerKey;
-        this.backgroundFlush = backgroundFlush;
+    private Options() {
+    }
+
+    private Options copy() {
+        Options copy = new Options();
+        copy.syncMode = syncMode;
+        copy.memtableBytes = memtableBytes;
+        copy.blockSize = blockSize;
+        copy.restartInterval = restartInterval;
+        copy.bloomBitsPerKey = bloomBitsPerKey;
+        copy.backgroundWork = backgroundWork;
+        copy.levelZeroCompactionTrigger = levelZeroCompactionTrigger;
+        copy.levelOneBytes = levelOneBytes;
+        copy.levelSizeMultiplier = levelSizeMultiplier;
+        copy.targetFileBytes = targetFileBytes;
+        return copy;
     }
 
     /**
-     * Every write synced before it returns; 4 MiB memtables flushed on a background thread; 4 KiB blocks with a
-     * restart point every 16 keys; Bloom filters at 10 bits per key.
+     * Every write synced before it returns; 4 MiB memtables; flushes and compactions on a background thread;
+     * 4 KiB blocks with a restart point every 16 keys; Bloom filters at 10 bits per key; level 0 compacted at 4
+     * files; level 1 holding 10 MiB and each deeper level 10 times more; table files of about 2 MiB.
      */
     public static Options defaults() {
-        return new Options(SyncMode.EVERY_BATCH, 4L << 20, 4096, 16, 10, true);
+        return new Options();
     }
 
     public Options withSyncMode(SyncMode mode) {
-        return new Options(Objects.requireNonNull(mode, "mode"), memtableBytes, blockSize, restartInterval,
-                bloomBitsPerKey, backgroundFlush);
+        Options copy = copy();
+        copy.syncMode = Objects.requireNonNull(mode, "mode");
+        return copy;
     }
 
     /** Approximate memtable size at which it is frozen and flushed to a table. */
     public Options withMemtableBytes(long bytes) {
-        if (bytes < 1) {
-            throw new IllegalArgumentException("memtable size must be positive");
-        }
-        return new Options(syncMode, bytes, blockSize, restartInterval, bloomBitsPerKey, backgroundFlush);
+        requirePositive(bytes, "memtable size");
+        Options copy = copy();
+        copy.memtableBytes = bytes;
+        return copy;
     }
 
     public Options withBlockSize(int bytes) {
         if (bytes < 64) {
             throw new IllegalArgumentException("block size must be at least 64 bytes");
         }
-        return new Options(syncMode, memtableBytes, bytes, restartInterval, bloomBitsPerKey, backgroundFlush);
+        Options copy = copy();
+        copy.blockSize = bytes;
+        return copy;
     }
 
     public Options withBloomBitsPerKey(int bits) {
-        if (bits < 1) {
-            throw new IllegalArgumentException("bloom filter needs at least 1 bit per key");
-        }
-        return new Options(syncMode, memtableBytes, blockSize, restartInterval, bits, backgroundFlush);
+        requirePositive(bits, "bloom filter bits per key");
+        Options copy = copy();
+        copy.bloomBitsPerKey = bits;
+        return copy;
     }
 
     /**
-     * Whether flushes run on a background thread (the default) or in the writing thread. Flushing in the writing
-     * thread makes every run repeatable, which the crash tests need; it also makes the write that triggers a flush
-     * slow.
+     * Whether flushes and compactions run on a background thread (the default) or in the writing thread. Running
+     * them in the writing thread makes every run repeatable, which the crash tests need; it also makes the write
+     * that triggers them slow.
      */
-    public Options withBackgroundFlush(boolean background) {
-        return new Options(syncMode, memtableBytes, blockSize, restartInterval, bloomBitsPerKey, background);
+    public Options withBackgroundWork(boolean background) {
+        Options copy = copy();
+        copy.backgroundWork = background;
+        return copy;
+    }
+
+    /** Number of level-0 files at which level 0 is compacted into level 1. */
+    public Options withLevelZeroCompactionTrigger(int files) {
+        requirePositive(files, "level-0 compaction trigger");
+        Options copy = copy();
+        copy.levelZeroCompactionTrigger = files;
+        return copy;
+    }
+
+    /** Target size of level 1; level {@code n} targets this times the multiplier to the power {@code n - 1}. */
+    public Options withLevelOneBytes(long bytes) {
+        requirePositive(bytes, "level-1 size");
+        Options copy = copy();
+        copy.levelOneBytes = bytes;
+        return copy;
+    }
+
+    public Options withLevelSizeMultiplier(int multiplier) {
+        if (multiplier < 2) {
+            throw new IllegalArgumentException("level size multiplier must be at least 2");
+        }
+        Options copy = copy();
+        copy.levelSizeMultiplier = multiplier;
+        return copy;
+    }
+
+    /** Size at which compaction starts a new output file. */
+    public Options withTargetFileBytes(long bytes) {
+        requirePositive(bytes, "target file size");
+        Options copy = copy();
+        copy.targetFileBytes = bytes;
+        return copy;
     }
 
     public SyncMode syncMode() {
@@ -86,7 +137,41 @@ public final class Options {
         return bloomBitsPerKey;
     }
 
-    public boolean backgroundFlush() {
-        return backgroundFlush;
+    public boolean backgroundWork() {
+        return backgroundWork;
+    }
+
+    public int levelZeroCompactionTrigger() {
+        return levelZeroCompactionTrigger;
+    }
+
+    public long levelOneBytes() {
+        return levelOneBytes;
+    }
+
+    public int levelSizeMultiplier() {
+        return levelSizeMultiplier;
+    }
+
+    public long targetFileBytes() {
+        return targetFileBytes;
+    }
+
+    /** Target size of {@code level}, for levels 1 and deeper. */
+    public long maxBytesForLevel(int level) {
+        if (level < 1) {
+            throw new IllegalArgumentException("level 0 is sized by file count");
+        }
+        double bytes = levelOneBytes;
+        for (int i = 1; i < level; i++) {
+            bytes *= levelSizeMultiplier;
+        }
+        return bytes >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) bytes;
+    }
+
+    private static void requirePositive(long value, String what) {
+        if (value < 1) {
+            throw new IllegalArgumentException(what + " must be positive");
+        }
     }
 }

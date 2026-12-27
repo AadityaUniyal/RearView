@@ -31,7 +31,7 @@ class CorruptionTest {
         for (long seed = 0; seed < SEEDS; seed++) {
             Random random = new Random(seed);
             SimStorage storage = new SimStorage(seed);
-            Options options = Options.defaults().withMemtableBytes(1024).withBackgroundFlush(false);
+            Options options = Options.defaults().withMemtableBytes(1024).withBackgroundWork(false);
             TreeMap<byte[], byte[]> model = Workload.newModel();
             byte[][] keys = new byte[60][];
             try (Sediment db = Sediment.open(storage, options)) {
