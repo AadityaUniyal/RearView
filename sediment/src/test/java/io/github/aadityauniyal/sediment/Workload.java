@@ -69,7 +69,7 @@ final class Workload {
     }
 
     /** Every key in the key set must read back exactly as the model has it. */
-    void assertMatches(Sediment db, Map<byte[], byte[]> model, String where) {
+    void assertMatches(Sediment db, Map<byte[], byte[]> model, String where) throws IOException {
         for (byte[] key : keys) {
             assertArrayEquals(model.get(key), db.get(key), "seed " + seed + ", " + where + ", key "
                     + Bytes.toHex(key));

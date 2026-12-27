@@ -118,7 +118,13 @@ class CrashTest {
                 Workload.apply(batch, model);
             } else {
                 disk.crash();
-                db = Sediment.open(storage, Options.defaults());
+                try {
+                    db = Sediment.open(storage, Options.defaults());
+                } catch (CorruptionException e) {
+                    // Detected damage is still a broken guarantee: acknowledged writes cannot be read back.
+                    return "seed " + workload.seed + ", step " + step + ": reopen after a crash failed: "
+                            + e.getMessage();
+                }
                 if (!Workload.sameContents(db, model, workload.keys)) {
                     return "seed " + workload.seed + ", step " + step
                             + ": acknowledged writes missing or wrong after a crash";
