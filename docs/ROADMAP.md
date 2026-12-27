@@ -40,7 +40,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] WAL writer: framed records with CRC32C
 - [x] WAL reader: stops cleanly at a torn or corrupt tail
 - [x] Tests: torn tail at every byte offset of the last record
-- [ ] Internal keys (user key, sequence, type) and their ordering
+- [x] Internal keys (user key, sequence, type) and their ordering
 - [ ] Memtable on a skip list, with tombstones
 - [ ] `WriteBatch` and its encoding
 - [ ] `Sediment.open`, `put`, `get`, `delete`, `write`, `close`, backed by WAL and memtable
