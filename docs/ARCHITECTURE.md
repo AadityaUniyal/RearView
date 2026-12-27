@@ -72,8 +72,9 @@ Keys and values are byte arrays. Keys are ordered by unsigned lexicographic comp
 ### Write path
 
 1. The batch gets the next sequence number and is appended to the **write-ahead log** (WAL).
-2. Depending on `SyncMode`, the WAL is fsynced before the call returns (`EVERY_BATCH`), on a timer
-   (`PERIODIC`), or never (`NONE`, left to the OS).
+2. Depending on `SyncMode`, the WAL is fsynced before the call returns (`EVERY_BATCH`, the default), or only
+   when the caller asks with `sync()` or `close()` (`NONE`). A timer-based mode is left out until a benchmark
+   shows `NONE` plus the caller's own `sync()` schedule is not enough.
 3. Entries go into the **memtable**, a skip list ordered by (user key ascending, sequence descending).
 4. When the memtable passes its size limit (default 4 MiB) it becomes **immutable**, a new memtable and a new
    WAL file start, and a background thread flushes it to an SSTable in level 0.
