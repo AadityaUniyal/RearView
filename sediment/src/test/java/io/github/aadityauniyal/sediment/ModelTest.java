@@ -48,6 +48,8 @@ class ModelTest {
         options = options.withMemtableBytes(256 + workload.random.nextInt(4096))
                 .withLevelZeroCompactionTrigger(2 + workload.random.nextInt(3))
                 .withTargetFileBytes(512 + workload.random.nextInt(4096))
+                .withLevelOneBytes(2048 + workload.random.nextInt(8192))
+                .withLevelSizeMultiplier(2 + workload.random.nextInt(3))
                 .withBackgroundWork(false);
         Sediment db = Sediment.open(storage, options);
         // At most one open snapshot, with a copy of the model as it was when the snapshot was taken.

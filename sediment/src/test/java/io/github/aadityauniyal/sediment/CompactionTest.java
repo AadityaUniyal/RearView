@@ -145,6 +145,43 @@ class CompactionTest {
     }
 
     @Test
+    void dataSettlesIntoDeeperLevelsEachWithinItsTarget() throws IOException {
+        SimStorage storage = new SimStorage(4);
+        Options options = compactOften(false).withLevelOneBytes(8192).withLevelSizeMultiplier(3);
+        TreeMap<byte[], byte[]> model = Workload.newModel();
+        Random random = new Random(4);
+        try (Sediment db = Sediment.open(storage, options)) {
+            for (int i = 0; i < 6000; i++) {
+                byte[] key = b(String.format("key%05d", random.nextInt(3000)));
+                byte[] value = new byte[20 + random.nextInt(40)];
+                random.nextBytes(value);
+                db.put(key, value);
+                model.put(key, value);
+            }
+            Version version = db.currentVersion();
+            int deepest = 0;
+            for (int level = 1; level < Version.LEVELS - 1; level++) {
+                if (!version.files(level).isEmpty()) {
+                    deepest = level;
+                }
+                assertTrue(version.bytes(level) < options.maxBytesForLevel(level),
+                        "level " + level + " holds " + version.bytes(level) + " bytes");
+            }
+            assertTrue(deepest >= 2, "nothing reached level 2");
+            assertLevelsDoNotOverlap(version);
+            assertEquals(tablesListed(db), tablesOnDisk(storage));
+            for (Map.Entry<byte[], byte[]> entry : model.entrySet()) {
+                assertArrayEquals(entry.getValue(), db.get(entry.getKey()));
+            }
+        }
+        try (Sediment db = Sediment.open(storage, options)) {
+            for (Map.Entry<byte[], byte[]> entry : model.entrySet()) {
+                assertArrayEquals(entry.getValue(), db.get(entry.getKey()));
+            }
+        }
+    }
+
+    @Test
     void compactsOnABackgroundThreadOnRealDisk() throws IOException {
         DiskStorage storage = new DiskStorage(dir);
         TreeMap<byte[], byte[]> model = Workload.newModel();

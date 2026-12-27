@@ -356,8 +356,7 @@ public final class Sediment implements Closeable {
         try {
             while (!closed) {
                 Compaction compaction = picker.pick(versions.current());
-                // Only level 0 moves down for now; compactions between deeper levels come next.
-                if (compaction == null || compaction.level() != 0) {
+                if (compaction == null) {
                     return;
                 }
                 compactor.run(compaction);
