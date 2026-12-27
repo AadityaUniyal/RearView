@@ -25,6 +25,7 @@ import java.io.InterruptedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -141,13 +142,23 @@ public final class Sediment implements Closeable {
         }
         Collections.sort(logNumbers);
         Version version = versions.current();
+        Set<Long> listed = new HashSet<>();
         for (int level = 0; level < Version.LEVELS; level++) {
             for (FileMeta file : version.files(level)) {
+                listed.add(file.number());
                 if (!storage.exists(FileNames.table(file.number()))) {
                     throw new CorruptionException(file + " is listed in the manifest but missing");
                 }
             }
         }
+        List<Long> orphanTables = new ArrayList<>();
+        for (String name : storage.list()) {
+            OptionalLong tableNumber = FileNames.parseTable(name);
+            if (tableNumber.isPresent() && !listed.contains(tableNumber.getAsLong())) {
+                orphanTables.add(tableNumber.getAsLong());
+            }
+        }
+        Collections.sort(orphanTables);
 
         Memtable memtable = new Memtable();
         lastSequence = versions.lastSequence();
@@ -174,10 +185,13 @@ public final class Sediment implements Closeable {
             }
             storage.syncFile(name);
         }
+        for (long number : orphanTables) {
+            notes.add(FileNames.table(number) + ": not listed in the manifest; kept, never read");
+        }
         if (versions.manifestBytesDropped() > 0) {
             notes.add("manifest: torn final edit, " + versions.manifestBytesDropped() + " bytes dropped");
         }
-        recovery = new RecoveryReport(logNumbers.size(), batches, dropped, notes);
+        recovery = new RecoveryReport(logNumbers.size(), batches, dropped, orphanTables, notes);
 
         long logNumber = versions.newFileNumber();
         versions.writeSnapshot();

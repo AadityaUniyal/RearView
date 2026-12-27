@@ -66,7 +66,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Flush the immutable memtable to a level-0 SSTable in the background
 - [x] Delete WAL files once their data is flushed
 - [x] Merging iterator and `scan` with snapshots
-- [ ] Recovery from manifest plus WAL
+- [x] Recovery from manifest plus WAL
 - [ ] Crash tests extended to crashes during flush
 - [ ] Corruption tests: flipped bytes are reported, never returned
 
