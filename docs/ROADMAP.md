@@ -84,7 +84,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Metrics: write and space amplification, files and bytes per level
 - [x] Crash tests extended to crashes during compaction
 - [x] Negative control: dropping tombstones early must make the model test fail
-- [ ] Nightly soak run in CI
+- [x] Nightly soak run in CI
 
 **Ends with:** a complete engine that holds its size steady under a long write stream.
 
