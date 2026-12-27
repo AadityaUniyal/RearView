@@ -48,7 +48,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] `SyncMode` options
 - [x] Model-based test against `TreeMap`, seeded
 - [x] Crash test: random crashes on `SimStorage`, then check the durability contract
-- [ ] Negative control: skipping fsync must make the crash test fail
+- [x] Negative control: skipping fsync must make the crash test fail
 
 **Ends with:** a durable in-memory key-value store whose crash behaviour is tested.
 
