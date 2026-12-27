@@ -47,6 +47,11 @@ public final class Table implements Closeable {
         }
     }
 
+    /** Whether this table may hold {@code userKey}; {@code false} means it certainly does not. */
+    public boolean mayContain(byte[] userKey) {
+        return BloomFilter.mayContain(filter, userKey);
+    }
+
     /** The newest version of {@code userKey} with sequence at most {@code snapshot}, in this table only. */
     public Lookup get(byte[] userKey, long snapshot) throws IOException {
         if (!BloomFilter.mayContain(filter, userKey)) {

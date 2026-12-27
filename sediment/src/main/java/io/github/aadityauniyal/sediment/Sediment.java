@@ -12,6 +12,7 @@ import io.github.aadityauniyal.sediment.internal.LogWriter;
 import io.github.aadityauniyal.sediment.internal.Lookup;
 import io.github.aadityauniyal.sediment.internal.Memtable;
 import io.github.aadityauniyal.sediment.internal.MergingIterator;
+import io.github.aadityauniyal.sediment.internal.Table;
 import io.github.aadityauniyal.sediment.internal.TableBuilder;
 import io.github.aadityauniyal.sediment.internal.TableCache;
 import io.github.aadityauniyal.sediment.internal.Version;
@@ -40,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A Sediment database: an ordered map from byte-array keys to byte-array values.
@@ -83,6 +85,16 @@ public final class Sediment implements Closeable {
     private volatile long lastSequence;
     private volatile boolean closed;
     private IOException writeFailure;
+    /** Engine counters for {@link #stats()}: the first two under the write lock, the rest from any thread. */
+    private long userBytesWritten;
+    private long logBytesWritten;
+    private final AtomicLong flushBytesWritten = new AtomicLong();
+    private final AtomicLong compactionBytesRead = new AtomicLong();
+    private final AtomicLong compactionBytesWritten = new AtomicLong();
+    private final AtomicLong flushes = new AtomicLong();
+    private final AtomicLong compactions = new AtomicLong();
+    private final AtomicLong tableProbes = new AtomicLong();
+    private final AtomicLong filterSkips = new AtomicLong();
     /** Write stalls so far, under the write lock: delayed writes, waits for a flush, for compaction, time spent. */
     private long writesDelayed;
     private long waitsForFlush;
@@ -270,7 +282,12 @@ public final class Sediment implements Closeable {
                 throw new IllegalStateException("sequence numbers exhausted");
             }
             try {
+                long logSizeBefore = log.size();
                 log.add(batch.encode(first));
+                logBytesWritten += log.size() - logSizeBefore;
+                for (WriteBatch.Op op : batch.ops()) {
+                    userBytesWritten += op.key.length + (op.value == null ? 0 : op.value.length);
+                }
                 if (options.syncMode() == SyncMode.EVERY_BATCH) {
                     log.sync();
                 }
@@ -358,7 +375,9 @@ public final class Sediment implements Closeable {
             FileMeta table = writeLevelZeroTable(frozen);
             if (table != null) {
                 edit.addFile(0, table);
+                flushBytesWritten.addAndGet(table.size());
             }
+            flushes.incrementAndGet();
             versions.logAndApply(edit);
             synchronized (writeLock) {
                 state = new ReadState(state.memtable, null, versions.current());
@@ -401,8 +420,15 @@ public final class Sediment implements Closeable {
                     oldest = oldestSequenceInUse();
                     newestSnapshot = newestSnapshotSequence();
                 }
-                compactor.run(compaction, version, oldest, newestSnapshot);
+                VersionEdit edit = compactor.run(compaction, version, oldest, newestSnapshot);
                 picker.compacted(compaction);
+                compactions.incrementAndGet();
+                if (!compaction.isTrivialMove()) {
+                    compactionBytesRead.addAndGet(compaction.inputBytes());
+                    for (VersionEdit.LevelFile output : edit.newFiles()) {
+                        compactionBytesWritten.addAndGet(output.file().size());
+                    }
+                }
                 synchronized (writeLock) {
                     state = new ReadState(state.memtable, state.immutable, versions.current());
                     writeLock.notifyAll();
@@ -707,7 +733,7 @@ public final class Sediment implements Closeable {
         for (int i = levelZero.size() - 1; i >= 0; i--) {
             FileMeta file = levelZero.get(i);
             if (file.mayContainUserKey(key)) {
-                Lookup lookup = tables.get(file.number()).get(key, snapshot);
+                Lookup lookup = probe(file, key, snapshot);
                 if (lookup.state() != Lookup.State.ABSENT) {
                     return lookup;
                 }
@@ -716,7 +742,7 @@ public final class Sediment implements Closeable {
         for (int level = 1; level < Version.LEVELS; level++) {
             for (FileMeta file : version.files(level)) {
                 if (file.mayContainUserKey(key)) {
-                    Lookup lookup = tables.get(file.number()).get(key, snapshot);
+                    Lookup lookup = probe(file, key, snapshot);
                     if (lookup.state() != Lookup.State.ABSENT) {
                         return lookup;
                     }
@@ -725,6 +751,34 @@ public final class Sediment implements Closeable {
             }
         }
         return Lookup.ABSENT;
+    }
+
+    private Lookup probe(FileMeta file, byte[] key, long snapshot) throws IOException {
+        tableProbes.incrementAndGet();
+        Table table = tables.get(file.number());
+        if (!table.mayContain(key)) {
+            filterSkips.incrementAndGet();
+            return Lookup.ABSENT;
+        }
+        return table.get(key, snapshot);
+    }
+
+    /** Sizes and counters describing the engine since it was opened. */
+    public EngineStats stats() {
+        checkOpen();
+        Version version = state.version;
+        List<Long> files = new ArrayList<>();
+        List<Long> bytes = new ArrayList<>();
+        for (int level = 0; level < Version.LEVELS; level++) {
+            files.add((long) version.files(level).size());
+            bytes.add(version.bytes(level));
+        }
+        synchronized (writeLock) {
+            return new EngineStats(files, bytes, userBytesWritten, logBytesWritten, flushBytesWritten.get(),
+                    compactionBytesRead.get(), compactionBytesWritten.get(), flushes.get(), compactions.get(),
+                    writesDelayed, waitsForFlush, waitsForCompaction, stallNanos / 1_000_000, tableProbes.get(),
+                    filterSkips.get());
+        }
     }
 
     /** Makes every write so far durable. Needed only with {@link SyncMode#NONE}. */
