@@ -80,7 +80,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Drop versions no snapshot needs; drop tombstones only at the bottom level
 - [x] `CompactionFilter` hook
 - [x] Rewrite files left untouched too long, so dropped versions and filtered data in quiet levels are reclaimed
-- [ ] Write stalls when level 0 is too full
+- [x] Write stalls when level 0 is too full
 - [ ] Metrics: write and space amplification, files and bytes per level
 - [ ] Crash tests extended to crashes during compaction
 - [ ] Negative control: dropping tombstones early must make the model test fail

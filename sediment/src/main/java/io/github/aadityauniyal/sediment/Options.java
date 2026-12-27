@@ -14,6 +14,8 @@ public final class Options {
     private int bloomBitsPerKey = 10;
     private boolean backgroundWork = true;
     private int levelZeroCompactionTrigger = 4;
+    private int levelZeroSlowdownTrigger = 8;
+    private int levelZeroStopTrigger = 12;
     private long levelOneBytes = 10L << 20;
     private int levelSizeMultiplier = 10;
     private long targetFileBytes = 2L << 20;
@@ -33,6 +35,8 @@ public final class Options {
         copy.bloomBitsPerKey = bloomBitsPerKey;
         copy.backgroundWork = backgroundWork;
         copy.levelZeroCompactionTrigger = levelZeroCompactionTrigger;
+        copy.levelZeroSlowdownTrigger = levelZeroSlowdownTrigger;
+        copy.levelZeroStopTrigger = levelZeroStopTrigger;
         copy.levelOneBytes = levelOneBytes;
         copy.levelSizeMultiplier = levelSizeMultiplier;
         copy.targetFileBytes = targetFileBytes;
@@ -97,6 +101,28 @@ public final class Options {
         requirePositive(files, "level-0 compaction trigger");
         Options copy = copy();
         copy.levelZeroCompactionTrigger = files;
+        return copy;
+    }
+
+    /**
+     * Number of level-0 files at which each write is delayed by about a millisecond, giving compaction time to
+     * catch up before writes have to stop.
+     */
+    public Options withLevelZeroSlowdownTrigger(int files) {
+        requirePositive(files, "level-0 slowdown trigger");
+        Options copy = copy();
+        copy.levelZeroSlowdownTrigger = files;
+        return copy;
+    }
+
+    /**
+     * Number of level-0 files at which writes wait for compaction. Every read may have to look in every level-0
+     * file, so this bounds how slow reads can get.
+     */
+    public Options withLevelZeroStopTrigger(int files) {
+        requirePositive(files, "level-0 stop trigger");
+        Options copy = copy();
+        copy.levelZeroStopTrigger = files;
         return copy;
     }
 
@@ -179,6 +205,14 @@ public final class Options {
 
     public int levelZeroCompactionTrigger() {
         return levelZeroCompactionTrigger;
+    }
+
+    public int levelZeroSlowdownTrigger() {
+        return levelZeroSlowdownTrigger;
+    }
+
+    public int levelZeroStopTrigger() {
+        return levelZeroStopTrigger;
     }
 
     public long levelOneBytes() {

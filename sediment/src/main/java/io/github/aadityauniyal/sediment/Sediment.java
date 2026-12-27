@@ -83,6 +83,11 @@ public final class Sediment implements Closeable {
     private volatile long lastSequence;
     private volatile boolean closed;
     private IOException writeFailure;
+    /** Write stalls so far, under the write lock: delayed writes, waits for a flush, for compaction, time spent. */
+    private long writesDelayed;
+    private long waitsForFlush;
+    private long waitsForCompaction;
+    private long stallNanos;
     /** Set by a failed flush or compaction, under the write lock. */
     private Exception backgroundError;
 
@@ -111,6 +116,10 @@ public final class Sediment implements Closeable {
      */
     public static Sediment open(Storage storage, Options options) throws IOException {
         Objects.requireNonNull(options, "options");
+        if (options.levelZeroSlowdownTrigger() < options.levelZeroCompactionTrigger()
+                || options.levelZeroStopTrigger() < options.levelZeroSlowdownTrigger()) {
+            throw new IllegalArgumentException("level-0 triggers must satisfy compaction <= slowdown <= stop");
+        }
         Closeable lock = storage.lock(FileNames.LOCK);
         Sediment db = new Sediment(storage, options);
         try {
@@ -274,10 +283,16 @@ public final class Sediment implements Closeable {
     }
 
     /**
-     * Freezes a full memtable and starts its flush. If the previous flush is still running, waits for it: this is
-     * the backpressure that keeps memory bounded when writes outpace the disk. Called with the write lock held.
+     * Freezes a full memtable and starts its flush. Called with the write lock held. When writes outpace the
+     * background work, this is where they are held back:
+     * <ul>
+     *   <li>with level 0 at its slowdown trigger, each write waits about a millisecond, once;</li>
+     *   <li>if the previous memtable is still being flushed, the write waits for it, keeping memory bounded;</li>
+     *   <li>with level 0 at its stop trigger, the write waits for compaction, keeping reads bounded.</li>
+     * </ul>
      */
     private void makeRoomForWrite() throws IOException {
+        boolean mayDelay = true;
         while (true) {
             checkWritable();
             if (backgroundError != null) {
@@ -285,11 +300,24 @@ public final class Sediment implements Closeable {
                         backgroundError);
             }
             ReadState current = state;
+            int levelZeroFiles = current.version.files(0).size();
+            if (mayDelay && levelZeroFiles >= options.levelZeroSlowdownTrigger()) {
+                mayDelay = false;
+                writesDelayed++;
+                stall(1);
+                continue;
+            }
             if (current.memtable.approximateBytes() < options.memtableBytes()) {
                 return;
             }
             if (current.immutable != null) {
-                awaitStateChange();
+                waitsForFlush++;
+                stall(0);
+                continue;
+            }
+            if (levelZeroFiles >= options.levelZeroStopTrigger()) {
+                waitsForCompaction++;
+                stall(0);
                 continue;
             }
             // Sync the old log before writes move to the new one. Otherwise, in SyncMode.NONE, a crash could keep
@@ -351,10 +379,17 @@ public final class Sediment implements Closeable {
      * Compacts until no level needs it, the database is closing, or something fails. Runs on the background
      * thread, or in the writing thread without one; either way never alongside a flush, so the version changes
      * one step at a time.
+     *
+     * <p>A frozen memtable waiting to be flushed goes first: its flush is queued behind this task, so the loop
+     * stops between compactions and lets it run; the flush starts compactions again when done. Otherwise writers
+     * would wait for a whole chain of compactions just to get a fresh memtable.
      */
     private void runCompactions() {
         try {
             while (!closed) {
+                if (background != null && state.immutable != null) {
+                    return;
+                }
                 Version version = versions.current();
                 Compaction compaction = picker.pick(version);
                 if (compaction == null) {
@@ -530,6 +565,33 @@ public final class Sediment implements Closeable {
             if (logNumber.isPresent() && logNumber.getAsLong() < number) {
                 storage.delete(name);
             }
+        }
+    }
+
+    /** Waits, releasing the write lock, for background work to change the state, or for {@code millis} if not 0. */
+    private void stall(long millis) throws IOException {
+        long start = System.nanoTime();
+        try {
+            writeLock.wait(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("interrupted while writes were stalled");
+        } finally {
+            stallNanos += System.nanoTime() - start;
+        }
+    }
+
+    /** Writes stopped so far until compaction emptied level 0 enough; for tests. */
+    long waitsForCompaction() {
+        synchronized (writeLock) {
+            return waitsForCompaction;
+        }
+    }
+
+    /** Writes delayed so far at the slowdown trigger; for tests. */
+    long writesDelayed() {
+        synchronized (writeLock) {
+            return writesDelayed;
         }
     }
 
