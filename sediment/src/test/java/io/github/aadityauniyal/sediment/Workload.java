@@ -1,10 +1,15 @@
 package io.github.aadityauniyal.sediment;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.aadityauniyal.sediment.internal.ValueType;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Random;
 import java.util.TreeMap;
 
@@ -74,6 +79,38 @@ final class Workload {
             assertArrayEquals(model.get(key), db.get(key), "seed " + seed + ", " + where + ", key "
                     + Bytes.toHex(key));
         }
+    }
+
+    /**
+     * A scan over a random range (each bound absent or one of the keys) must return exactly the model's entries in
+     * that range, in order. With a snapshot, the scan reads through it.
+     */
+    void assertScanMatches(Sediment db, NavigableMap<byte[], byte[]> model, Snapshot snapshot, String where)
+            throws IOException {
+        byte[] from = random.nextInt(3) == 0 ? null : key();
+        byte[] to = random.nextInt(3) == 0 ? null : key();
+        NavigableMap<byte[], byte[]> expected = model;
+        if (from != null && to != null && Bytes.compare(from, to) > 0) {
+            expected = Collections.emptyNavigableMap();
+        } else {
+            if (from != null) {
+                expected = expected.tailMap(from, true);
+            }
+            if (to != null) {
+                expected = expected.headMap(to, false);
+            }
+        }
+        List<String> actual = new ArrayList<>();
+        try (Cursor cursor = snapshot == null ? db.scan(from, to) : db.scan(from, to, snapshot)) {
+            while (cursor.next()) {
+                actual.add(Bytes.toHex(cursor.key()) + "=" + Bytes.toHex(cursor.value()));
+            }
+        }
+        List<String> wanted = new ArrayList<>();
+        expected.forEach((k, v) -> wanted.add(Bytes.toHex(k) + "=" + Bytes.toHex(v)));
+        String range = "[" + (from == null ? "-" : Bytes.toHex(from)) + ", " + (to == null ? "-" : Bytes.toHex(to)) + ")";
+        assertEquals(wanted, actual, "seed " + seed + ", " + where + ", scan " + range
+                + (snapshot == null ? "" : " at snapshot"));
     }
 
     static boolean sameContents(Sediment db, Map<byte[], byte[]> model, byte[][] keys) throws IOException {

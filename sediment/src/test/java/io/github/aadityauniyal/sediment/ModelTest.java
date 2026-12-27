@@ -1,5 +1,7 @@
 package io.github.aadityauniyal.sediment;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+
 import io.github.aadityauniyal.sediment.storage.SimStorage;
 import io.github.aadityauniyal.sediment.storage.Storage;
 import java.io.IOException;
@@ -45,6 +47,9 @@ class ModelTest {
         // thread keeps each seed repeatable.
         options = options.withMemtableBytes(256 + workload.random.nextInt(4096)).withBackgroundFlush(false);
         Sediment db = Sediment.open(storage, options);
+        // At most one open snapshot, with a copy of the model as it was when the snapshot was taken.
+        Snapshot snapshot = null;
+        TreeMap<byte[], byte[]> snapshotModel = null;
         try {
             for (int step = 0; step < steps; step++) {
                 int choice = workload.random.nextInt(100);
@@ -61,13 +66,28 @@ class ModelTest {
                     WriteBatch batch = workload.batch();
                     db.write(batch);
                     Workload.apply(batch, model);
-                } else if (choice < 95) {
+                } else if (choice < 93) {
                     db.close();
                     db = Sediment.open(storage, options);
+                    snapshot = null;
+                } else if (choice < 96) {
+                    if (snapshot != null) {
+                        snapshot.close();
+                    }
+                    snapshot = db.snapshot();
+                    snapshotModel = new TreeMap<>(model);
                 } else {
                     db.sync();
                 }
                 workload.assertMatches(db, model, "step " + step);
+                workload.assertScanMatches(db, model, null, "step " + step);
+                if (snapshot != null) {
+                    for (byte[] key : workload.keys) {
+                        assertArrayEquals(snapshotModel.get(key), db.get(key, snapshot), "seed " + workload.seed
+                                + ", step " + step + ", key " + Bytes.toHex(key) + " at snapshot");
+                    }
+                    workload.assertScanMatches(db, snapshotModel, snapshot, "step " + step);
+                }
             }
         } finally {
             db.close();

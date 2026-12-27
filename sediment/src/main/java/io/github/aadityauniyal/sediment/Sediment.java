@@ -3,15 +3,18 @@ package io.github.aadityauniyal.sediment;
 import io.github.aadityauniyal.sediment.internal.FileMeta;
 import io.github.aadityauniyal.sediment.internal.FileNames;
 import io.github.aadityauniyal.sediment.internal.InternalKey;
+import io.github.aadityauniyal.sediment.internal.KvIterator;
 import io.github.aadityauniyal.sediment.internal.LogReader;
 import io.github.aadityauniyal.sediment.internal.LogWriter;
 import io.github.aadityauniyal.sediment.internal.Lookup;
 import io.github.aadityauniyal.sediment.internal.Memtable;
+import io.github.aadityauniyal.sediment.internal.MergingIterator;
 import io.github.aadityauniyal.sediment.internal.TableBuilder;
 import io.github.aadityauniyal.sediment.internal.TableCache;
 import io.github.aadityauniyal.sediment.internal.Version;
 import io.github.aadityauniyal.sediment.internal.VersionEdit;
 import io.github.aadityauniyal.sediment.internal.VersionSet;
+import io.github.aadityauniyal.sediment.internal.VisibleIterator;
 import io.github.aadityauniyal.sediment.storage.DiskStorage;
 import io.github.aadityauniyal.sediment.storage.ReadableFile;
 import io.github.aadityauniyal.sediment.storage.Storage;
@@ -27,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +57,7 @@ public final class Sediment implements Closeable {
     private final Options options;
     private final Object writeLock = new Object();
     private final TableCache tables;
+    private final Set<Snapshot> liveSnapshots = ConcurrentHashMap.newKeySet();
     /** Runs flushes one at a time; {@code null} when flushes run in the writing thread. */
     private final ExecutorService flusher;
 
@@ -346,9 +352,69 @@ public final class Sediment implements Closeable {
 
     /** The current value for {@code key}, or {@code null} if it has none. */
     public byte[] get(byte[] key) throws IOException {
-        Objects.requireNonNull(key, "key");
         checkOpen();
-        long snapshot = lastSequence;
+        return get(key, lastSequence);
+    }
+
+    /** The value {@code key} had when {@code snapshot} was taken, or {@code null} if it had none. */
+    public byte[] get(byte[] key, Snapshot snapshot) throws IOException {
+        checkOpen();
+        return get(key, sequenceOf(snapshot));
+    }
+
+    /** Takes a snapshot of the database as it is now. Close it when done. */
+    public Snapshot snapshot() {
+        checkOpen();
+        Snapshot snapshot = new Snapshot(this, lastSequence);
+        liveSnapshots.add(snapshot);
+        return snapshot;
+    }
+
+    void release(Snapshot snapshot) {
+        liveSnapshots.remove(snapshot);
+    }
+
+    /**
+     * The entries with keys in {@code [from, to)}, as of now. A {@code null} bound means the range is open on that
+     * side.
+     */
+    public Cursor scan(byte[] from, byte[] to) {
+        checkOpen();
+        return scan(from, to, lastSequence);
+    }
+
+    /** The entries with keys in {@code [from, to)}, as of {@code snapshot}. */
+    public Cursor scan(byte[] from, byte[] to, Snapshot snapshot) {
+        checkOpen();
+        return scan(from, to, sequenceOf(snapshot));
+    }
+
+    private Cursor scan(byte[] from, byte[] to, long sequence) {
+        // Reading the sequence before the state, as get does, means everything up to it is in this state.
+        ReadState current = state;
+        List<KvIterator> sources = new ArrayList<>();
+        sources.add(current.memtable.kvIterator());
+        if (current.immutable != null) {
+            sources.add(current.immutable.kvIterator());
+        }
+        sources.add(new LazyTables(current.version));
+        VisibleIterator entries = new VisibleIterator(new MergingIterator(sources), sequence);
+        return new Cursor(this, entries, from == null ? null : from.clone(), to == null ? null : to.clone());
+    }
+
+    private long sequenceOf(Snapshot snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        if (snapshot.owner != this) {
+            throw new IllegalArgumentException("snapshot belongs to another database");
+        }
+        if (snapshot.isReleased()) {
+            throw new IllegalStateException("snapshot is closed");
+        }
+        return snapshot.sequence;
+    }
+
+    private byte[] get(byte[] key, long snapshot) throws IOException {
+        Objects.requireNonNull(key, "key");
         ReadState current = state;
         Lookup lookup = current.memtable.get(key, snapshot);
         if (lookup.state() == Lookup.State.ABSENT && current.immutable != null) {
@@ -461,9 +527,66 @@ public final class Sediment implements Closeable {
         }
     }
 
-    private void checkOpen() {
+    void checkOpen() {
         if (closed) {
             throw new IllegalStateException("database is closed");
+        }
+    }
+
+    /**
+     * The merge of every table in a version, opened on the first seek: creating a cursor then does no I/O, and
+     * opening a table can fail, which only a movement method may report.
+     */
+    private final class LazyTables implements KvIterator {
+        private final Version version;
+        private KvIterator merged;
+
+        LazyTables(Version version) {
+            this.version = version;
+        }
+
+        private KvIterator merged() throws IOException {
+            if (merged == null) {
+                List<KvIterator> sources = new ArrayList<>();
+                for (int level = 0; level < Version.LEVELS; level++) {
+                    // Deeper levels could use one concatenating iterator each; with no compaction yet they are empty.
+                    for (FileMeta file : version.files(level)) {
+                        sources.add(tables.get(file.number()).iterator());
+                    }
+                }
+                merged = new MergingIterator(sources);
+            }
+            return merged;
+        }
+
+        @Override
+        public boolean valid() {
+            return merged != null && merged.valid();
+        }
+
+        @Override
+        public void seekToFirst() throws IOException {
+            merged().seekToFirst();
+        }
+
+        @Override
+        public void seek(byte[] target) throws IOException {
+            merged().seek(target);
+        }
+
+        @Override
+        public void next() throws IOException {
+            merged().next();
+        }
+
+        @Override
+        public byte[] key() {
+            return merged.key();
+        }
+
+        @Override
+        public byte[] value() {
+            return merged.value();
         }
     }
 

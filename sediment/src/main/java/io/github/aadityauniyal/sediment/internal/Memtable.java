@@ -45,6 +45,14 @@ public final class Memtable {
         return entries.entrySet().iterator();
     }
 
+    /**
+     * A {@link KvIterator} over every entry, with encoded internal keys. Entries added after it was created may or
+     * may not be seen; readers filter by sequence anyway.
+     */
+    public KvIterator kvIterator() {
+        return new MemtableIterator(entries);
+    }
+
     /** Entries from {@code from} onwards, in internal-key order. */
     public ConcurrentNavigableMap<InternalKey, byte[]> tailFrom(InternalKey from) {
         return entries.tailMap(from, true);
