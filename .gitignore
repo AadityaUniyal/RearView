@@ -1,0 +1,32 @@
+# Build output
+target/
+out/
+build/
+*.class
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets: the Open Transit Data API key lives in an environment variable or a local .env
+.env
+.env.*
+!.env.example
+
+# Recorded feed snapshots and local databases: large, and the data licence decides what may be shared
+data/
+recordings/
+*.sst
+*.wal
+
+# Frontend
+node_modules/
+.next/
