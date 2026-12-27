@@ -35,7 +35,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 ## Phase 2: Sediment, part 1 (write-ahead log and memtable)
 
 - [x] `Storage` interface and `DiskStorage`
-- [ ] `SimStorage` with tracking of synced bytes and a seeded `crash()`
+- [x] `SimStorage` with tracking of synced bytes and a seeded `crash()`
 - [ ] Varint and fixed-width encoding helpers
 - [ ] WAL writer: framed records with CRC32C
 - [ ] WAL reader: stops cleanly at a torn or corrupt tail
