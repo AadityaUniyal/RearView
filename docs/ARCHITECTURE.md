@@ -79,7 +79,8 @@ Keys and values are byte arrays. Keys are ordered by unsigned lexicographic comp
 4. When the memtable passes its size limit (default 4 MiB) it becomes **immutable**, a new memtable and a new
    WAL file start, and a background thread flushes it to an SSTable in level 0. The old WAL is fsynced before
    writes move to the new one, so `SyncMode.NONE` cannot leave a gap between them. If the previous flush is
-   still running when the memtable fills again, the write waits for it: memory stays bounded.
+   still running when the memtable fills again, the write waits for it: memory stays bounded. A waiting flush
+   runs before any further compaction, so a long compaction backlog cannot hold writes behind it.
 5. Once the flush is recorded in the manifest, the old WAL files are deleted. The delete is not synced: a WAL
    that comes back after a crash is older than the manifest's WAL number, so open ignores it and deletes it
    again.
@@ -99,9 +100,12 @@ newest version of each key visible to the read's sequence, and skips tombstones.
 key with a linear pass over its sources: there are only a few (two memtables, the level-0 files, one per deeper
 level), so a heap would not pay for itself.
 
-**Snapshots:** `snapshot()` pins the current sequence number; `get` and `scan` can read at it. Nothing is
-removed before compaction exists, so a snapshot needs no more than its number for now. Compaction must keep every
-version an open snapshot can see, which is why snapshots are closed when no longer needed.
+**Snapshots and pinning:** `snapshot()` records the current sequence number; `get` and `scan` can read at it.
+Every read takes its sequence number and the current `Version` together, under one lock, so a compaction cannot
+drop a version between the two. The version stays pinned until the read ends (for a scan, until its cursor is
+closed). Files a compaction replaces are deleted only once no pinned version names them. Compaction keeps every
+version an open snapshot can see, which is why snapshots should be closed when no longer needed. Closing one
+frees nothing at once: the space comes back when a later compaction, or an age rewrite, passes over those keys.
 
 ### On-disk formats
 
@@ -140,30 +144,52 @@ handle in the same process) cannot open it at the same time.
 
 **Recovery:** read `CURRENT` and the manifest, check that every table it lists exists, replay the WAL files the
 manifest still needs, then start a new manifest and a new WAL. Every numbered file found on disk is marked as
-used, so no file number is ever handed out twice. Table files the manifest does not list are left by a flush
-interrupted before its manifest edit; their data is still in the WAL. They are reported as orphans in the
-recovery report, kept for inspection and never read.
+used, so no file number is ever handed out twice. Table files the manifest does not list are left by a flush or
+compaction interrupted before its manifest edit; their data is still in the WAL or in the input tables. They are
+reported as orphans in the recovery report and never read. If the manifest read back cleanly they are deleted. If
+its final edit was torn they are kept for inspection, since that is the one case where something unexpected may
+have happened.
+
+Each table's creation time is stored in the manifest with the file. Manifests written before this field existed
+still open, and their tables count as created at time zero.
 
 ### Levels and compaction
 
 - Level 0 holds flushed memtables, whose key ranges may overlap.
 - Levels 1 and deeper hold files with non-overlapping key ranges. Level 1's target size is 10 MiB and each deeper
-  level is 10 times larger.
-- **Triggers:** 4 or more files in level 0, or a level above its target size.
-- **Compaction** merges the chosen files with the overlapping files of the next level and writes new files. It
-  drops versions no open snapshot can see, drops tombstones only at the bottom level, and runs the
-  application's `CompactionFilter`.
+  level is 10 times larger. Compaction output files are cut at about 2 MiB.
+- **Picking:** level 0 scores its file count over the trigger (4 files); a deeper level scores its bytes over its
+  target. The highest score of 1 or more is compacted. Level 0 is compacted whole, since its files overlap. A
+  deeper level gives up one file at a time, chosen round-robin by key, so every part of the key space is visited
+  in turn.
+- **Running:** the chosen files are merged with the overlapping files of the next level. A single file with
+  nothing to overlap is moved down by a manifest edit alone, without rewriting it. An output file is never cut
+  between two versions of one key, so a key's history lives in one file per level and a read stops at the
+  first file that holds the key. Outputs are fsynced and the directory is synced before the manifest edit that
+  makes them live; the inputs are deleted after it.
+- **What compaction drops:** the oldest sequence still in use is the oldest open snapshot, or the last sequence
+  if none is open. A version is dropped when a newer version of the same key is at or below that sequence, since
+  no reader can see past it. A tombstone at or below it is dropped only if no deeper level holds that key;
+  otherwise an older value below would come back.
+- **CompactionFilter:** the application can reject values. The filter sees only values newer than the newest
+  open snapshot, so it never changes what a snapshot reads. A rejected value becomes a tombstone, and is dropped
+  outright where no deeper level holds the key, for the same reason as above.
 - **TTL through compaction:** the engine has no idea what a timestamp is. RearView supplies a `CompactionFilter`
   that drops raw pings older than the retention period. The engine stays generic and expiry costs no extra I/O.
-- **Backpressure:** at 8 level-0 files writes are slowed, and at 12 they wait, so reads never degrade without
-  limit.
+- **Age rewrite:** a quiet level may not be compacted for a long time, so the filter and the drop rules would
+  never reach it. With `maxFileAge` set (off by default), a file older than that is rewritten in place when no
+  level is over its target. The check runs after each flush and at open.
+- **Write stalls:** at 8 level-0 files each write is delayed by 1 ms, once; at 12 writes wait until compaction
+  brings level 0 back down. The delay spreads the slowdown across many writes before the hard stop is reached,
+  so reads never degrade without limit.
 
 ### Concurrency
 
 - Writes are serialised by one lock. Group commit, where one fsync covers several writers, is added only if the
   benchmarks show the lock is the bottleneck.
-- Reads take a reference-counted, immutable `Version` (the current set of files) and never block writes.
-- One background thread runs flushes and compactions.
+- Reads pin a reference-counted, immutable `Version` (the current set of files) and never block writes.
+- One background thread runs flushes and compactions. A waiting flush goes first; compactions run when it is
+  done. A background failure stops further writes until the database is reopened.
 
 ### Storage abstraction and crash testing
 
@@ -178,9 +204,14 @@ This makes crash recovery testable in milliseconds instead of by killing process
 
 ### Metrics the engine reports
 
-- Write amplification: bytes written to disk ÷ bytes written by the user.
-- Space amplification: bytes on disk ÷ bytes of live data.
-- Files and bytes per level, compactions run, time spent stalled, Bloom filter hit rate.
+`stats()` returns:
+
+- Write amplification: (WAL bytes + flushed bytes + compaction output bytes) ÷ bytes of keys and values the user
+  wrote.
+- Space amplification: bytes in all tables ÷ bytes in the deepest non-empty level. In a settled leveled tree the
+  deepest level holds about the live data, so this is an estimate that needs no full scan.
+- Files and bytes per level, flushes and compactions run, writes delayed, waits for a flush or a compaction,
+  time spent stalled, and how many table probes the Bloom filters answered without reading a block.
 
 These feed the "Under the hood" page, so a visitor can watch the engine work.
 
@@ -265,7 +296,7 @@ because SSTables never change after they are written: copy the files listed in t
 | Crash | the same sequences on `SimStorage`, crashing at random points; after reopening, every acknowledged synced write is present and nothing else is invented |
 | Corruption | flipped bytes in WAL and SSTable files must be reported as corruption, never returned as data |
 | Negative controls | deliberately planted bugs (skipping fsync, ignoring a checksum, dropping a tombstone too early) must make the tests above fail; this proves the tests can catch them |
-| Soak | longer seeded runs on a nightly CI schedule |
+| Soak | a 20-minute write stream on real disk each night, checked against a model, with a bound on disk use and a check that it does not grow over the run |
 
 ## Evaluation (Phase 9)
 

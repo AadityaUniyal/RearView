@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Sediment flushes to SSTables with Bloom filters and a manifest, and has range scans and snapshots, all crash- and corruption-tested (Phase 3 done). Next: compaction. See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment now compacts: leveled compaction with snapshot-aware garbage collection, a compaction filter, age-based rewrites and write stalls, all crash-, model- and soak-tested (Phase 4 done). Next: recording the live feed once the API key is in (Phase 1), and storing pings in Sediment (Phase 5). See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 
