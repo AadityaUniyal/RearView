@@ -1,0 +1,265 @@
+# Architecture
+
+RearView is two things that are built and tested separately:
+
+- **Sediment**: an LSM-tree key-value storage engine, written from scratch in Java with no dependencies outside
+  the JDK. It knows nothing about buses.
+- **RearView**: an application that records Delhi's live bus feed into Sediment and turns the history into
+  reliability answers for commuters.
+
+The application reaches the engine only through a small interface, so the same workload can run on RocksDB or
+Postgres for an honest comparison.
+
+## System overview
+
+```text
+Delhi Open Transit Data (GTFS-Realtime, protobuf)        Delhi static GTFS (routes, stops, schedule)
+        │ poll every N seconds                                     │ loaded at start, refreshed daily
+        ▼                                                          ▼
+┌───────────────────────────── rearview-server (Spring Boot) ─────────────────────────────┐
+│  Poller ──► Recorder (raw snapshots to disk, for replay)                                │
+│     │                                                                                   │
+│     ▼                                                                                   │
+│  Ingest: parse ─► skip unchanged pings ─► encode keys ─► one atomic batch per snapshot  │
+│     │                                                                                   │
+│     ▼                                                                                   │
+│  PingStore interface ──► SedimentPingStore │ RocksDbPingStore │ PostgresPingStore       │
+│     │                                                                                   │
+│     ▼                                                                                   │
+│  Reliability: stop arrivals ─► headways ─► hourly summaries (finalised after watermark) │
+│     │                                                                                   │
+│     ▼                                                                                   │
+│  REST API (/api/...)                                                                    │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+        │ JSON
+        ▼
+web (Next.js + MapLibre): Route reliability · Stop · Replay · Live context · Under the hood
+```
+
+## Repository layout
+
+```text
+RearView/
+├── sediment/          LSM storage engine, JDK only
+├── rearview-core/     ping model, key encoding, PingStore and its adapters, reliability maths
+├── rearview-server/   Spring Boot: poller, recorder, ingest, REST API
+├── rearview-bench/    workload replay and JMH benchmarks: Sediment vs RocksDB vs Postgres
+├── web/               Next.js + MapLibre frontend
+└── docs/
+```
+
+Each module is added in the phase that first needs it (see [ROADMAP.md](ROADMAP.md)). Java 17, Maven.
+
+---
+
+## Sediment: the storage engine
+
+### Public API
+
+```java
+try (Sediment db = Sediment.open(path, Options.defaults())) {
+    db.put(key, value);
+    db.delete(key);
+    byte[] v = db.get(key);                       // null if absent
+    db.write(new WriteBatch().put(k1, v1).put(k2, v2)); // all or nothing
+    try (Snapshot s = db.snapshot();
+         Cursor c = db.scan(from, to, s)) { ... } // ordered, consistent view
+}
+```
+
+Keys and values are byte arrays. Keys are ordered by unsigned lexicographic comparison.
+
+### Write path
+
+1. The batch gets the next sequence number and is appended to the **write-ahead log** (WAL).
+2. Depending on `SyncMode`, the WAL is fsynced before the call returns (`EVERY_BATCH`), on a timer
+   (`PERIODIC`), or never (`NONE`, left to the OS).
+3. Entries go into the **memtable**, a skip list ordered by (user key ascending, sequence descending).
+4. When the memtable passes its size limit (default 4 MiB) it becomes **immutable**, a new memtable and a new
+   WAL file start, and a background thread flushes it to an SSTable in level 0.
+5. Once the flush is recorded in the manifest, the old WAL file is deleted.
+
+**Durability contract:** with `SyncMode.EVERY_BATCH`, every write whose call has returned survives a crash. The
+crash tests check exactly this sentence.
+
+### Read path
+
+`get` looks in the memtable, then the immutable memtable, then level-0 files from newest to oldest, then one file
+per deeper level, found by binary search on key ranges. A Bloom filter is checked before any data block is read.
+The first entry found wins. A tombstone means "absent".
+
+`scan` merges iterators from every source with a priority queue, keeps only the newest version of each key
+visible to the snapshot, and skips tombstones.
+
+### On-disk formats
+
+**WAL record**
+```text
+[crc32c u32][length u32][type u8][payload]
+payload = sequence u64, count u32, then per entry: op u8, keyLen varint, key, valueLen varint, value
+```
+The CRC covers length, type and payload. Recovery reads records until the first short or bad one, treats
+everything after it as a torn write, and truncates the file there.
+
+**SSTable**
+```text
+[data block]...[data block][filter block][index block][footer]
+```
+- Data blocks of about 4 KiB. Keys are prefix-compressed against the previous key, with a full "restart" key
+  every 16 entries so a block can be binary-searched.
+- Filter block: a Bloom filter at 10 bits per key (about 1% false positives).
+- Index block: the last key of each data block, with its offset and size.
+- Footer: offsets of the filter and index blocks and a magic number.
+- Every block ends with a CRC32C. A checksum mismatch is reported as corruption, never returned as data.
+
+**Manifest:** an append-only log of version edits (files added or removed per level, next file number, last
+sequence, live WAL number). A file named `CURRENT` names the live manifest and is replaced by writing a
+temporary file, fsyncing it and renaming it over the old one.
+
+### Levels and compaction
+
+- Level 0 holds flushed memtables, whose key ranges may overlap.
+- Levels 1 and deeper hold files with non-overlapping key ranges. Level 1's target size is 10 MiB and each deeper
+  level is 10 times larger.
+- **Triggers:** 4 or more files in level 0, or a level above its target size.
+- **Compaction** merges the chosen files with the overlapping files of the next level and writes new files. It
+  drops versions no open snapshot can see, drops tombstones only at the bottom level, and runs the
+  application's `CompactionFilter`.
+- **TTL through compaction:** the engine has no idea what a timestamp is. RearView supplies a `CompactionFilter`
+  that drops raw pings older than the retention period. The engine stays generic and expiry costs no extra I/O.
+- **Backpressure:** at 8 level-0 files writes are slowed, and at 12 they wait, so reads never degrade without
+  limit.
+
+### Concurrency
+
+- Writes are serialised by one lock. Group commit, where one fsync covers several writers, is added only if the
+  benchmarks show the lock is the bottleneck.
+- Reads take a reference-counted, immutable `Version` (the current set of files) and never block writes.
+- One background thread runs flushes and compactions.
+
+### Storage abstraction and crash testing
+
+All file access goes through a `Storage` interface with two implementations:
+
+- `DiskStorage`: real files through `FileChannel`, with `force()` for fsync.
+- `SimStorage`: in memory. It tracks which bytes have been synced. Calling `crash()` throws away everything not
+  synced, and can tear the last write at a random byte, using a seeded random generator so every failure can be
+  replayed from its seed.
+
+This makes crash recovery testable in milliseconds instead of by killing processes.
+
+### Metrics the engine reports
+
+- Write amplification: bytes written to disk ÷ bytes written by the user.
+- Space amplification: bytes on disk ÷ bytes of live data.
+- Files and bytes per level, compactions run, time spent stalled, Bloom filter hit rate.
+
+These feed the "Under the hood" page, so a visitor can watch the engine work.
+
+---
+
+## RearView: the application
+
+### Data model and keys
+
+All numbers in keys are big-endian, so byte order equals numeric order and a time range is one contiguous scan.
+
+| Key space | Key | Value | Answers |
+| --- | --- | --- | --- |
+| Pings by vehicle | `0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
+| Pings by route | `0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
+| Stop arrivals | `0x03, routeId, stopId, arrivalTime u64, vehicleId` | arrival details | headways at a stop |
+| Hourly summaries | `0x04, routeId, stopId, hourStart u64` | summary | the commuter view |
+
+A ping is stored with a version byte first, then latitude and longitude as `int32` microdegrees, bearing, speed,
+route and trip ids, and the time it was received.
+
+### Ingest
+
+- **Polling:** the feed is fetched at the interval the portal allows. Each raw snapshot can also be saved to disk
+  by the Recorder, so benchmarks replay real traffic.
+- **Duplicates:** the key includes the vehicle and its own timestamp, so writing the same ping twice writes the
+  same key and value: the write is idempotent. A small in-memory map of each vehicle's last timestamp skips
+  unchanged pings before they reach the engine.
+- **Atomicity:** all pings from one snapshot, in both key spaces, go in one `WriteBatch`. The two key spaces
+  never disagree after a crash.
+- **Time:** the vehicle's own timestamp is used. If it is missing, the feed header's timestamp is used and the
+  ping is flagged.
+
+### Reliability
+
+- **Stop arrival:** a vehicle on a trip that serves stop S is counted as arriving the first time a ping places it
+  within 50 m of S (configurable). Interpolating between pings is a later improvement, measured against this
+  first version.
+- **Headway:** the time between consecutive arrivals of the same route and direction at the same stop.
+- **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`. It grows
+  when buses bunch, even if the number of buses stays the same.
+- **Excess wait:** `AWT − scheduled wait`, where the static schedule allows it. If schedule matching turns out to
+  be unreliable for Delhi's data, RearView reports the headway figures only and says so.
+- **Late data and watermark:** an hour's summary is finalised 15 minutes after the hour ends. A ping that arrives
+  after that is still stored, counted as late, and marks that hour for recomputation.
+
+### REST API (first version)
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/routes` | routes with enough history to report on |
+| `GET /api/routes/{id}/stops` | stops on a route |
+| `GET /api/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and hour |
+| `GET /api/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
+| `GET /api/live` | latest positions, as context only |
+| `GET /api/engine/stats` | Sediment metrics |
+| `GET /api/health` | ingest lag, last successful poll, disk use |
+
+### Web
+
+Next.js and MapLibre GL, with a map tile provider whose usage policy allows this traffic.
+
+- **Route and stop:** a weekday × hour heatmap of typical and worst-case wait at the chosen stop.
+- **Replay:** a time slider that plays back the buses on a route.
+- **Live:** current positions, shown only as context.
+- **Under the hood:** Sediment's levels, compactions and amplification, updating live.
+
+### Deployment
+
+The server needs an always-on process and a persistent disk, so it cannot run on serverless functions. It runs
+as a container with a mounted volume on a small VM. The web app can be hosted separately. Backups are simple
+because SSTables never change after they are written: copy the files listed in the current manifest.
+
+---
+
+## Testing strategy
+
+| Layer | How |
+| --- | --- |
+| Units | JUnit 5 tests for each format and component |
+| Model-based | random operation sequences, seeded, run against Sediment and a `TreeMap` reference; results must match |
+| Crash | the same sequences on `SimStorage`, crashing at random points; after reopening, every acknowledged synced write is present and nothing else is invented |
+| Corruption | flipped bytes in WAL and SSTable files must be reported as corruption, never returned as data |
+| Negative controls | deliberately planted bugs (skipping fsync, ignoring a checksum, dropping a tombstone too early) must make the tests above fail; this proves the tests can catch them |
+| Soak | longer seeded runs on a nightly CI schedule |
+
+## Evaluation (Phase 9)
+
+The same recorded workload, replayed at 1×, 10× and 100× feed speed through `PingStore`, on Sediment, RocksDB
+(RocksJava) and Postgres (with an index on vehicle and time). The report gives ingest throughput, p50 and p99
+latency for each query type, write and space amplification, disk use, recovery time after a crash, and the
+hardware used. Where RocksDB is faster, the report says so and explains why.
+
+## Key decisions
+
+| Decision | Chosen | Alternatives | Why |
+| --- | --- | --- | --- |
+| Storage structure | LSM tree | B+ tree | The workload is a steady stream of appends read back as time ranges |
+| Engine language | Java 17 | Rust, C++ | The rest of the stack is Java and it is the language I know best; GC pauses are measured, not ignored |
+| Compaction | Leveled | Size-tiered | Lower space and read amplification for range scans; more write amplification, which is measured |
+| Expiry | Compaction filter | Delete jobs | Expiry adds no extra writes and the engine stays generic |
+| Comparison | Same interface, three backends | Comparing published numbers | Same hardware, same workload, same code path |
+| Crash testing | Simulated storage with seeds | Killing processes | Thousands of reproducible crashes per minute |
+
+## Open questions (answered in Phase 1)
+
+1. How many vehicles does the feed report, how often, and how many pings have a trip id?
+2. Does the feed include trip updates, or only vehicle positions?
+3. How current is the static schedule, and does it match the trip ids in the live feed?
+4. What do the portal's terms allow for storing the feed and publishing figures derived from it?
