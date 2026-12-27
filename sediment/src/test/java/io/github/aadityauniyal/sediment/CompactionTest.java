@@ -181,6 +181,55 @@ class CompactionTest {
         }
     }
 
+    private static long tableBytes(Sediment db) {
+        Version version = db.currentVersion();
+        long bytes = 0;
+        for (int level = 0; level < Version.LEVELS; level++) {
+            bytes += version.bytes(level);
+        }
+        return bytes;
+    }
+
+    private static void overwriteAll(Sediment db, int keys, String value) throws IOException {
+        for (int i = 0; i < keys; i++) {
+            db.put(b(String.format("key%03d", i)), b(value));
+        }
+    }
+
+    private static Options deep() {
+        return compactOften(false).withLevelOneBytes(8192).withLevelSizeMultiplier(4);
+    }
+
+    @Test
+    void overwrittenVersionsStopTakingSpace() throws IOException {
+        try (Sediment db = Sediment.open(new SimStorage(5), deep())) {
+            long early = 0;
+            for (int round = 0; round < 60; round++) {
+                overwriteAll(db, 200, "round-" + round + "-padding-padding");
+                if (round == 5) {
+                    early = tableBytes(db);
+                }
+            }
+            // Keeping every version would make this about ten times larger.
+            assertTrue(tableBytes(db) < 2 * early, tableBytes(db) + " bytes after 60 rounds, " + early + " after 6");
+        }
+    }
+
+    @Test
+    void anOpenSnapshotKeepsTheVersionsItSees() throws IOException {
+        try (Sediment db = Sediment.open(new SimStorage(6), deep())) {
+            overwriteAll(db, 200, "seen-by-the-snapshot");
+            Snapshot snapshot = db.snapshot();
+            for (int round = 0; round < 30; round++) {
+                overwriteAll(db, 200, "round-" + round + "-padding-padding");
+            }
+            for (int i = 0; i < 200; i++) {
+                assertArrayEquals(b("seen-by-the-snapshot"), db.get(b(String.format("key%03d", i)), snapshot));
+            }
+            snapshot.close();
+        }
+    }
+
     @Test
     void compactsOnABackgroundThreadOnRealDisk() throws IOException {
         DiskStorage storage = new DiskStorage(dir);

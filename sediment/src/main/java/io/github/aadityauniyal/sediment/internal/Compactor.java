@@ -12,6 +12,14 @@ import java.util.List;
  * in the manifest in one edit. Until that edit is durable the inputs stay listed, so a crash at any point leaves
  * either the old files or the new ones in use, never a mix; unlisted outputs are removed at the next open.
  *
+ * <p>Two kinds of entry are dropped on the way, given {@code oldestSequenceInUse}, the oldest sequence any
+ * reader can still read at:
+ * <ul>
+ *   <li>a version of a key with a newer version at or below that sequence: every reader sees the newer one;</li>
+ *   <li>a tombstone at or below that sequence, if no deeper level holds the key: there is nothing left for it to
+ *       hide. A tombstone with older data below must stay, or that data would come back.</li>
+ * </ul>
+ *
  * <p>Output files are cut once they reach the target size, but never between two versions of one user key. In
  * levels 1 and deeper a user key must live in exactly one file, because a lookup stops at the first file whose
  * range holds the key.
@@ -30,8 +38,11 @@ public final class Compactor {
         this.options = options;
     }
 
-    /** Runs {@code compaction} and returns the edit it recorded. */
-    public VersionEdit run(Compaction compaction) throws IOException {
+    /**
+     * Runs {@code compaction}, picked from {@code version}, and returns the edit it recorded. Versions newer than
+     * {@code oldestSequenceInUse} are all kept.
+     */
+    public VersionEdit run(Compaction compaction, Version version, long oldestSequenceInUse) throws IOException {
         VersionEdit edit = new VersionEdit();
         for (FileMeta file : compaction.inputs()) {
             edit.deleteFile(compaction.level(), file.number());
@@ -42,7 +53,7 @@ public final class Compactor {
         if (compaction.isTrivialMove()) {
             edit.addFile(compaction.outputLevel(), compaction.inputs().get(0));
         } else {
-            for (FileMeta output : writeOutputs(compaction)) {
+            for (FileMeta output : writeOutputs(compaction, version, oldestSequenceInUse)) {
                 edit.addFile(compaction.outputLevel(), output);
             }
         }
@@ -50,7 +61,8 @@ public final class Compactor {
         return edit;
     }
 
-    private List<FileMeta> writeOutputs(Compaction compaction) throws IOException {
+    private List<FileMeta> writeOutputs(Compaction compaction, Version version, long oldestSequenceInUse)
+            throws IOException {
         List<KvIterator> sources = new ArrayList<>();
         for (FileMeta file : compaction.allInputs()) {
             sources.add(tables.get(file.number()).iterator());
@@ -59,16 +71,28 @@ public final class Compactor {
         List<FileMeta> outputs = new ArrayList<>();
         Output output = null;
         byte[] currentUserKey = null;
+        // Sequence of the previous entry for the current user key; entries of one key come newest first.
+        long newerSequence = Long.MAX_VALUE;
         try {
             for (input.seekToFirst(); input.valid(); input.next()) {
                 byte[] key = input.key();
                 boolean newUserKey = currentUserKey == null || !InternalKey.hasUserKey(key, currentUserKey);
                 if (newUserKey) {
                     currentUserKey = InternalKey.userKeyOf(key);
+                    newerSequence = Long.MAX_VALUE;
                     if (output != null && output.file.size() >= options.targetFileBytes()) {
                         outputs.add(output.finish());
                         output = null;
                     }
+                }
+                long sequence = InternalKey.sequenceOf(key);
+                boolean shadowed = newerSequence <= oldestSequenceInUse;
+                boolean deadTombstone = InternalKey.typeOf(key) == ValueType.DELETION
+                        && sequence <= oldestSequenceInUse
+                        && isBaseLevelFor(currentUserKey, compaction.outputLevel(), version);
+                newerSequence = sequence;
+                if (shadowed || deadTombstone) {
+                    continue;
                 }
                 if (output == null) {
                     output = new Output(versions.newFileNumber());
@@ -86,6 +110,16 @@ public final class Compactor {
         }
         storage.syncDirectory();
         return outputs;
+    }
+
+    /** Whether no level below {@code outputLevel} can hold {@code userKey}. */
+    private static boolean isBaseLevelFor(byte[] userKey, int outputLevel, Version version) {
+        for (int level = outputLevel + 1; level < Version.LEVELS; level++) {
+            if (!version.overlapping(level, userKey, userKey).isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** A table file being written. */

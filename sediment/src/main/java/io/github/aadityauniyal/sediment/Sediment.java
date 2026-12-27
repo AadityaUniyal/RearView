@@ -355,11 +355,12 @@ public final class Sediment implements Closeable {
     private void runCompactions() {
         try {
             while (!closed) {
-                Compaction compaction = picker.pick(versions.current());
+                Version version = versions.current();
+                Compaction compaction = picker.pick(version);
                 if (compaction == null) {
                     return;
                 }
-                compactor.run(compaction);
+                compactor.run(compaction, version, oldestSequenceInUse());
                 picker.compacted(compaction);
                 synchronized (writeLock) {
                     state = new ReadState(state.memtable, state.immutable, versions.current());
@@ -369,6 +370,23 @@ public final class Sediment implements Closeable {
             }
         } catch (IOException | RuntimeException e) {
             failBackgroundWork(e);
+        }
+    }
+
+    /**
+     * The oldest sequence a reader may still read at: that of the oldest open snapshot, or the latest. A read in
+     * progress needs nothing more: it took its sequence and pinned its version in one step, under the same lock.
+     * Either it pinned a version from before this compaction, whose files the compaction leaves alone, or it
+     * started after this call, with a sequence at least this new, because the last sequence only grows. A
+     * snapshot is registered under the same lock, so none slips in between.
+     */
+    private long oldestSequenceInUse() {
+        synchronized (readers) {
+            long oldest = lastSequence;
+            for (Snapshot snapshot : liveSnapshots) {
+                oldest = Math.min(oldest, snapshot.sequence);
+            }
+            return oldest;
         }
     }
 
@@ -434,13 +452,24 @@ public final class Sediment implements Closeable {
         return false;
     }
 
-    /** Reads the state to use and pins its version, so compaction cannot delete its files meanwhile. */
-    private ReadState pin() {
+    /**
+     * Chooses the sequence to read at and the state to read from, and pins the state's version so that compaction
+     * cannot delete its files meanwhile. Both are taken in one step: see {@link #oldestSequenceInUse()}.
+     *
+     * @param snapshot the snapshot to read at, or {@code null} for the latest writes
+     */
+    private Pin pin(Snapshot snapshot) {
+        long fixed = snapshot == null ? -1 : sequenceOf(snapshot);
         synchronized (readers) {
+            // The sequence before the state: everything up to the sequence is then in the state.
+            long sequence = snapshot == null ? lastSequence : fixed;
             ReadState current = state;
             pinned.merge(current.version, 1, Integer::sum);
-            return current;
+            return new Pin(current, sequence);
         }
+    }
+
+    private record Pin(ReadState state, long sequence) {
     }
 
     void unpin(Version version) {
@@ -507,21 +536,24 @@ public final class Sediment implements Closeable {
     /** The current value for {@code key}, or {@code null} if it has none. */
     public byte[] get(byte[] key) throws IOException {
         checkOpen();
-        return get(key, lastSequence);
+        return read(key, null);
     }
 
     /** The value {@code key} had when {@code snapshot} was taken, or {@code null} if it had none. */
     public byte[] get(byte[] key, Snapshot snapshot) throws IOException {
         checkOpen();
-        return get(key, sequenceOf(snapshot));
+        Objects.requireNonNull(snapshot, "snapshot");
+        return read(key, snapshot);
     }
 
     /** Takes a snapshot of the database as it is now. Close it when done. */
     public Snapshot snapshot() {
         checkOpen();
-        Snapshot snapshot = new Snapshot(this, lastSequence);
-        liveSnapshots.add(snapshot);
-        return snapshot;
+        synchronized (readers) {
+            Snapshot snapshot = new Snapshot(this, lastSequence);
+            liveSnapshots.add(snapshot);
+            return snapshot;
+        }
     }
 
     void release(Snapshot snapshot) {
@@ -534,18 +566,20 @@ public final class Sediment implements Closeable {
      */
     public Cursor scan(byte[] from, byte[] to) {
         checkOpen();
-        return scan(from, to, lastSequence);
+        return scanAt(from, to, null);
     }
 
     /** The entries with keys in {@code [from, to)}, as of {@code snapshot}. */
     public Cursor scan(byte[] from, byte[] to, Snapshot snapshot) {
         checkOpen();
-        return scan(from, to, sequenceOf(snapshot));
+        Objects.requireNonNull(snapshot, "snapshot");
+        return scanAt(from, to, snapshot);
     }
 
-    private Cursor scan(byte[] from, byte[] to, long sequence) {
-        // Reading the sequence before the state, as get does, means everything up to it is in this state.
-        ReadState current = pin();
+    private Cursor scanAt(byte[] from, byte[] to, Snapshot snapshot) {
+        Pin pin = pin(snapshot);
+        ReadState current = pin.state();
+        long sequence = pin.sequence();
         List<KvIterator> sources = new ArrayList<>();
         sources.add(current.memtable.kvIterator());
         if (current.immutable != null) {
@@ -568,9 +602,11 @@ public final class Sediment implements Closeable {
         return snapshot.sequence;
     }
 
-    private byte[] get(byte[] key, long snapshot) throws IOException {
+    private byte[] read(byte[] key, Snapshot at) throws IOException {
         Objects.requireNonNull(key, "key");
-        ReadState current = pin();
+        Pin pin = pin(at);
+        ReadState current = pin.state();
+        long snapshot = pin.sequence();
         try {
             Lookup lookup = current.memtable.get(key, snapshot);
             if (lookup.state() == Lookup.State.ABSENT && current.immutable != null) {

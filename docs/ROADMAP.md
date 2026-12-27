@@ -77,7 +77,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Level targets and the choice of what to compact
 - [x] Level 0 to level 1 compaction
 - [x] Compaction between deeper levels
-- [ ] Drop versions no snapshot needs; drop tombstones only at the bottom level
+- [x] Drop versions no snapshot needs; drop tombstones only at the bottom level
 - [ ] `CompactionFilter` hook
 - [ ] Write stalls when level 0 is too full
 - [ ] Metrics: write and space amplification, files and bytes per level
