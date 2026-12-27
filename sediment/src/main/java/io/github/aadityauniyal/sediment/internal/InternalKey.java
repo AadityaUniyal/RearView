@@ -3,6 +3,7 @@ package io.github.aadityauniyal.sediment.internal;
 import io.github.aadityauniyal.sediment.Bytes;
 import io.github.aadityauniyal.sediment.CorruptionException;
 import java.util.Arrays;
+import java.util.Comparator;
 
 /**
  * A user key tagged with the sequence number of the write that produced it and whether it is a value or a
@@ -18,6 +19,46 @@ import java.util.Arrays;
 public final class InternalKey implements Comparable<InternalKey> {
 
     public static final long MAX_SEQUENCE = (1L << 56) - 1;
+
+    /** The same order as {@link #compareTo}, applied directly to encoded keys without decoding them. */
+    public static final Comparator<byte[]> ENCODED_ORDER = InternalKey::compareEncoded;
+
+    public static int compareEncoded(byte[] a, byte[] b) {
+        int byKey = Arrays.compareUnsigned(a, 0, a.length - 8, b, 0, b.length - 8);
+        if (byKey != 0) {
+            return byKey;
+        }
+        // The tag is sequence << 8 | type; a larger tag sorts first. Compare unsigned: large sequences set the top bit.
+        return Long.compareUnsigned(tag(b), tag(a));
+    }
+
+    /** The user key part of an encoded internal key. */
+    public static byte[] userKeyOf(byte[] encoded) {
+        return Arrays.copyOf(encoded, encoded.length - 8);
+    }
+
+    /** Whether an encoded internal key belongs to {@code userKey}. */
+    public static boolean hasUserKey(byte[] encoded, byte[] userKey) {
+        return encoded.length - 8 == userKey.length
+                && Arrays.equals(encoded, 0, userKey.length, userKey, 0, userKey.length);
+    }
+
+    public static long sequenceOf(byte[] encoded) {
+        return tag(encoded) >>> 8;
+    }
+
+    public static ValueType typeOf(byte[] encoded) throws CorruptionException {
+        return ValueType.fromCode((int) (tag(encoded) & 0xFF));
+    }
+
+    private static long tag(byte[] encoded) {
+        int at = encoded.length - 8;
+        long tag = 0;
+        for (int i = 0; i < 8; i++) {
+            tag = (tag << 8) | (encoded[at + i] & 0xFF);
+        }
+        return tag;
+    }
 
     private final byte[] userKey;
     private final long sequence;

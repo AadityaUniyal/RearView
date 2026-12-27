@@ -59,7 +59,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Data block reader with binary search over restart points
 - [x] Block checksums and a corruption error
 - [x] Bloom filter, with a test of its false-positive rate
-- [ ] SSTable writer: blocks, filter, index, footer
+- [x] SSTable writer: blocks, filter, index, footer
 - [ ] SSTable reader: point lookup and iterator
 - [ ] Manifest: version edits, `CURRENT`, atomic replacement
 - [ ] Flush the immutable memtable to a level-0 SSTable in the background
