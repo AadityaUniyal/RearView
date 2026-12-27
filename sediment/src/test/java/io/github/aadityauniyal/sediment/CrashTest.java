@@ -6,14 +6,21 @@ import static org.junit.jupiter.api.Assertions.fail;
 import io.github.aadityauniyal.sediment.storage.SimStorage;
 import io.github.aadityauniyal.sediment.storage.Storage;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * Crashes the simulated disk at random points and checks what the database comes back with. Memtables are small,
- * so most runs flush several times and crashes land before, after and inside flushes.
+ * Crashes the simulated disk at random points and checks what the database comes back with. Memtables, levels and
+ * files are small, so most runs flush and compact many times, and crashes land before, after and inside flushes
+ * and compactions.
  *
  * <ul>
  *   <li>{@link SyncMode#EVERY_BATCH}: exactly every write that returned. Nothing lost, nothing invented.</li>
@@ -26,11 +33,38 @@ class CrashTest {
     static final int SEEDS = 300;
     static final int STEPS = 120;
 
-    /** Small memtables, flushed in the writing thread so that every run is repeatable. */
+    /**
+     * Small memtables, level-0 triggers, levels and table files, so that runs flush and compact at every level, and
+     * a clock that moves a minute each time it is read, so that files also get rewritten for their age. All of it
+     * runs in the writing thread, so every run is repeatable.
+     */
     static Options flushOften(Workload workload, SyncMode mode) {
+        AtomicLong reads = new AtomicLong();
+        Clock ticking = new Clock() {
+            @Override
+            public Instant instant() {
+                return Instant.ofEpochSecond(1_800_000_000L + 60 * reads.getAndIncrement());
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                throw new UnsupportedOperationException();
+            }
+        };
         return Options.defaults()
                 .withSyncMode(mode)
                 .withMemtableBytes(256 + workload.random.nextInt(2048))
+                .withLevelZeroCompactionTrigger(2 + workload.random.nextInt(3))
+                .withTargetFileBytes(512 + workload.random.nextInt(2048))
+                .withLevelOneBytes(1024 + workload.random.nextInt(4096))
+                .withLevelSizeMultiplier(2 + workload.random.nextInt(3))
+                .withMaxFileAge(Duration.ofHours(2))
+                .withClock(ticking)
                 .withBackgroundWork(false);
     }
 
@@ -103,6 +137,7 @@ class CrashTest {
     void crashesDuringWritesFlushesAndOpensKeepEveryAcknowledgedWrite() throws IOException {
         int crashes = 0;
         int crashesInFlush = 0;
+        int crashesInCompaction = 0;
         for (long seed = 0; seed < SEEDS; seed++) {
             Workload workload = new Workload(seed);
             SimStorage disk = new SimStorage(seed);
@@ -123,8 +158,11 @@ class CrashTest {
                         throw new AssertionError("seed " + seed + ", step " + step + ": write failed", e);
                     }
                     crashes++;
-                    if (e.getMessage().contains("flush")) {
+                    if (landedIn(e, "writeLevelZeroTable")) {
                         crashesInFlush++;
+                    }
+                    if (landedIn(e, "Compactor") || landedIn(e, "retire")) {
+                        crashesInCompaction++;
                     }
                 }
                 TreeMap<byte[], byte[]> withBatch = new TreeMap<>(model);
@@ -143,9 +181,10 @@ class CrashTest {
             disk.disarm();
             db.close();
         }
-        // Guards the test itself: the crashes must land, and some of them inside flushes.
+        // Guards the test itself: the crashes must land, some inside flushes and some inside compactions.
         assertTrue(crashes > SEEDS / 2, "only " + crashes + " crashes");
         assertTrue(crashesInFlush > 0, "no crash landed inside a flush");
+        assertTrue(crashesInCompaction > SEEDS / 10, "only " + crashesInCompaction + " crashes inside compactions");
     }
 
     /** Opens the database, sometimes with a crash armed to land during the open itself; then opens it again. */
@@ -162,6 +201,20 @@ class CrashTest {
             }
             return Sediment.open(disk, options);
         }
+    }
+
+    /** Whether the power cut behind {@code e} happened inside a class or method whose name contains {@code name}. */
+    private static boolean landedIn(Throwable e, String name) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SimStorage.PowerCut) {
+                for (StackTraceElement frame : t.getStackTrace()) {
+                    if (frame.getClassName().contains(name) || frame.getMethodName().contains(name)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isPowerCut(Throwable e) {

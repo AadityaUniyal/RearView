@@ -82,7 +82,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Rewrite files left untouched too long, so dropped versions and filtered data in quiet levels are reclaimed
 - [x] Write stalls when level 0 is too full
 - [x] Metrics: write and space amplification, files and bytes per level
-- [ ] Crash tests extended to crashes during compaction
+- [x] Crash tests extended to crashes during compaction
 - [ ] Negative control: dropping tombstones early must make the model test fail
 - [ ] Nightly soak run in CI
 
