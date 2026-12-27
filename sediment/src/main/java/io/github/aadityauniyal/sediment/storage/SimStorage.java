@@ -1,14 +1,17 @@
 package io.github.aadityauniyal.sediment.storage;
 
+import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * An in-memory {@link Storage} that can crash, for testing what survives a power cut.
@@ -28,6 +31,7 @@ public final class SimStorage implements Storage {
     private final Random random;
     private Map<String, SimFile> live = new HashMap<>();
     private Map<String, SimFile> durable = new HashMap<>();
+    private final Set<String> locks = new HashSet<>();
     private int generation;
     private long syncCalls;
 
@@ -38,6 +42,7 @@ public final class SimStorage implements Storage {
     /** Throws away everything not yet durable, tearing unsynced writes at a random byte. */
     public synchronized void crash() {
         generation++;
+        locks.clear();
         Map<String, SimFile> survivors = new HashMap<>();
         for (Map.Entry<String, SimFile> entry : durable.entrySet()) {
             SimFile file = entry.getValue();
@@ -102,6 +107,23 @@ public final class SimStorage implements Storage {
     @Override
     public synchronized void syncDirectory() {
         durable = new HashMap<>(live);
+    }
+
+    /** Locks belong to the process, not the disk: a crash releases them all. */
+    @Override
+    public synchronized Closeable lock(String name) throws IOException {
+        String checked = Storage.checkName(name);
+        if (!locks.add(checked)) {
+            throw new IOException("database is already open: " + name + " is locked");
+        }
+        int lockGeneration = generation;
+        return () -> {
+            synchronized (SimStorage.this) {
+                if (lockGeneration == generation) {
+                    locks.remove(checked);
+                }
+            }
+        };
     }
 
     @Override

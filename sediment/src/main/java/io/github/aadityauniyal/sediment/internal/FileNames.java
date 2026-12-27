@@ -7,6 +7,9 @@ import java.util.regex.Pattern;
 /** Names of the files in a database directory. File numbers only grow, so they also give creation order. */
 public final class FileNames {
 
+    /** Held for as long as a database is open, so a second process cannot open it too. */
+    public static final String LOCK = "LOCK";
+
     private static final Pattern LOG = Pattern.compile("(\\d{6,})\\.log");
 
     private FileNames() {

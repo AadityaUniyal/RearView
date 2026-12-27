@@ -75,6 +75,11 @@ final class NoSyncStorage implements Storage {
     }
 
     @Override
+    public java.io.Closeable lock(String name) throws IOException {
+        return inner.lock(name);
+    }
+
+    @Override
     public void syncFile(String name) {
         // Also skipped: replayed logs are never made durable either.
     }

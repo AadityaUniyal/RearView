@@ -1,9 +1,12 @@
 package io.github.aadityauniyal.sediment.storage;
 
+import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -80,6 +83,33 @@ public final class DiskStorage implements Storage {
         try (FileChannel channel = FileChannel.open(path(name), StandardOpenOption.WRITE)) {
             channel.force(true);
         }
+    }
+
+    @Override
+    public Closeable lock(String name) throws IOException {
+        Path lockPath = path(name);
+        FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        FileLock lock;
+        try {
+            lock = channel.tryLock();
+        } catch (OverlappingFileLockException heldInThisProcess) {
+            lock = null;
+        } catch (IOException e) {
+            channel.close();
+            throw e;
+        }
+        if (lock == null) {
+            channel.close();
+            throw new IOException("database is already open: " + lockPath + " is locked");
+        }
+        FileLock held = lock;
+        return () -> {
+            try {
+                held.release();
+            } finally {
+                channel.close();
+            }
+        };
     }
 
     private Path path(String name) {

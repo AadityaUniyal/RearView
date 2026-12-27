@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.sediment.storage;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -38,6 +39,13 @@ public interface Storage {
 
     /** Makes every byte of an existing file durable, including bytes written by an earlier process. */
     void syncFile(String name) throws IOException;
+
+    /**
+     * Takes an exclusive lock named {@code name}, held until the returned handle is closed or the process ends.
+     *
+     * @throws IOException if another process, or another open handle in this one, already holds it
+     */
+    Closeable lock(String name) throws IOException;
 
     /** File names are plain names: letters, digits, dot, dash and underscore, and never "." or "..". */
     Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9._-]+");

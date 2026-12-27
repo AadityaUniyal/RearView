@@ -54,7 +54,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 
 ## Phase 3: Sediment, part 2 (SSTables and manifest)
 
-- [ ] Lock file, so only one process can open a database directory at a time
+- [x] Lock file, so only one process can open a database directory at a time
 - [ ] Data block builder with prefix compression and restart points
 - [ ] Data block reader with binary search over restart points
 - [ ] Block checksums and a corruption error

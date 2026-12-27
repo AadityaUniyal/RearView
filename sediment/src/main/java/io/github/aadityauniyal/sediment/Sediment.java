@@ -33,6 +33,7 @@ public final class Sediment implements Closeable {
     private final Object writeLock = new Object();
     private final Memtable memtable = new Memtable();
 
+    private Closeable dbLock;
     private LogWriter log;
     private RecoveryReport recovery;
     private volatile long lastSequence;
@@ -48,11 +49,23 @@ public final class Sediment implements Closeable {
         return open(new DiskStorage(directory), options);
     }
 
+    /**
+     * Opens the database in {@code storage}, creating it if empty.
+     *
+     * @throws IOException if another process or handle already has it open, or recovery fails
+     */
     public static Sediment open(Storage storage, Options options) throws IOException {
         Objects.requireNonNull(options, "options");
-        Sediment db = new Sediment(storage, options);
-        db.start();
-        return db;
+        Closeable lock = storage.lock(FileNames.LOCK);
+        try {
+            Sediment db = new Sediment(storage, options);
+            db.dbLock = lock;
+            db.start();
+            return db;
+        } catch (IOException | RuntimeException e) {
+            lock.close();
+            throw e;
+        }
     }
 
     /**
@@ -187,7 +200,11 @@ public final class Sediment implements Closeable {
                     log.sync();
                 }
             } finally {
-                log.close();
+                try {
+                    log.close();
+                } finally {
+                    dbLock.close();
+                }
             }
         }
     }
