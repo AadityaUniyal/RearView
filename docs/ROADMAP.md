@@ -75,7 +75,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 ## Phase 4: Sediment, part 3 (compaction)
 
 - [x] Level targets and the choice of what to compact
-- [ ] Level 0 to level 1 compaction
+- [x] Level 0 to level 1 compaction
 - [ ] Compaction between deeper levels
 - [ ] Drop versions no snapshot needs; drop tombstones only at the bottom level
 - [ ] `CompactionFilter` hook

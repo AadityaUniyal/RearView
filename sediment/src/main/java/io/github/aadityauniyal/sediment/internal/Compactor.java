@@ -1,0 +1,111 @@
+package io.github.aadityauniyal.sediment.internal;
+
+import io.github.aadityauniyal.sediment.Options;
+import io.github.aadityauniyal.sediment.storage.Storage;
+import io.github.aadityauniyal.sediment.storage.WritableFile;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Runs a {@link Compaction}: merges its input files into new files in the output level, then records the swap
+ * in the manifest in one edit. Until that edit is durable the inputs stay listed, so a crash at any point leaves
+ * either the old files or the new ones in use, never a mix; unlisted outputs are removed at the next open.
+ *
+ * <p>Output files are cut once they reach the target size, but never between two versions of one user key. In
+ * levels 1 and deeper a user key must live in exactly one file, because a lookup stops at the first file whose
+ * range holds the key.
+ */
+public final class Compactor {
+
+    private final Storage storage;
+    private final VersionSet versions;
+    private final TableCache tables;
+    private final Options options;
+
+    public Compactor(Storage storage, VersionSet versions, TableCache tables, Options options) {
+        this.storage = storage;
+        this.versions = versions;
+        this.tables = tables;
+        this.options = options;
+    }
+
+    /** Runs {@code compaction} and returns the edit it recorded. */
+    public VersionEdit run(Compaction compaction) throws IOException {
+        VersionEdit edit = new VersionEdit();
+        for (FileMeta file : compaction.inputs()) {
+            edit.deleteFile(compaction.level(), file.number());
+        }
+        for (FileMeta file : compaction.nextInputs()) {
+            edit.deleteFile(compaction.outputLevel(), file.number());
+        }
+        if (compaction.isTrivialMove()) {
+            edit.addFile(compaction.outputLevel(), compaction.inputs().get(0));
+        } else {
+            for (FileMeta output : writeOutputs(compaction)) {
+                edit.addFile(compaction.outputLevel(), output);
+            }
+        }
+        versions.logAndApply(edit);
+        return edit;
+    }
+
+    private List<FileMeta> writeOutputs(Compaction compaction) throws IOException {
+        List<KvIterator> sources = new ArrayList<>();
+        for (FileMeta file : compaction.allInputs()) {
+            sources.add(tables.get(file.number()).iterator());
+        }
+        KvIterator input = new MergingIterator(sources);
+        List<FileMeta> outputs = new ArrayList<>();
+        Output output = null;
+        byte[] currentUserKey = null;
+        try {
+            for (input.seekToFirst(); input.valid(); input.next()) {
+                byte[] key = input.key();
+                boolean newUserKey = currentUserKey == null || !InternalKey.hasUserKey(key, currentUserKey);
+                if (newUserKey) {
+                    currentUserKey = InternalKey.userKeyOf(key);
+                    if (output != null && output.file.size() >= options.targetFileBytes()) {
+                        outputs.add(output.finish());
+                        output = null;
+                    }
+                }
+                if (output == null) {
+                    output = new Output(versions.newFileNumber());
+                }
+                output.builder.add(key, input.value());
+            }
+            if (output != null) {
+                outputs.add(output.finish());
+                output = null;
+            }
+        } finally {
+            if (output != null) {
+                output.file.close();
+            }
+        }
+        storage.syncDirectory();
+        return outputs;
+    }
+
+    /** A table file being written. */
+    private final class Output {
+        final long number;
+        final WritableFile file;
+        final TableBuilder builder;
+
+        Output(long number) throws IOException {
+            this.number = number;
+            this.file = storage.create(FileNames.table(number));
+            this.builder = new TableBuilder(file, options.blockSize(), options.restartInterval(),
+                    options.bloomBitsPerKey());
+        }
+
+        FileMeta finish() throws IOException {
+            TableBuilder.TableSummary summary = builder.finish();
+            file.sync();
+            file.close();
+            return new FileMeta(number, summary.fileSize(), summary.smallest(), summary.largest());
+        }
+    }
+}

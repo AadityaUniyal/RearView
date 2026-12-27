@@ -44,6 +44,14 @@ public final class Compaction {
         return nextInputs;
     }
 
+    /**
+     * Whether the compaction can move its one input file down a level without rewriting it: nothing in the next
+     * level overlaps it.
+     */
+    public boolean isTrivialMove() {
+        return inputs.size() == 1 && nextInputs.isEmpty();
+    }
+
     public List<FileMeta> allInputs() {
         List<FileMeta> all = new ArrayList<>(inputs);
         all.addAll(nextInputs);

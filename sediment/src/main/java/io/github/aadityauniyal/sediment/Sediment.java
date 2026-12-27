@@ -1,5 +1,8 @@
 package io.github.aadityauniyal.sediment;
 
+import io.github.aadityauniyal.sediment.internal.Compaction;
+import io.github.aadityauniyal.sediment.internal.CompactionPicker;
+import io.github.aadityauniyal.sediment.internal.Compactor;
 import io.github.aadityauniyal.sediment.internal.FileMeta;
 import io.github.aadityauniyal.sediment.internal.FileNames;
 import io.github.aadityauniyal.sediment.internal.InternalKey;
@@ -26,6 +29,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -59,31 +63,41 @@ public final class Sediment implements Closeable {
     private final Object writeLock = new Object();
     private final TableCache tables;
     private final Set<Snapshot> liveSnapshots = ConcurrentHashMap.newKeySet();
-    /** Runs flushes one at a time; {@code null} when flushes run in the writing thread. */
-    private final ExecutorService flusher;
+    /** Runs flushes and compactions one at a time; {@code null} when they run in the writing thread. */
+    private final ExecutorService background;
+    private final CompactionPicker picker;
+
+    /** Guards the two fields below, and makes reading the state and pinning its version one step. */
+    private final Object readers = new Object();
+    /** Versions held by reads in progress and open cursors, with how many hold each. */
+    private final Map<Version, Integer> pinned = new IdentityHashMap<>();
+    /** Table files compaction replaced that a pinned version may still name. */
+    private final Set<Long> obsoleteTables = new HashSet<>();
 
     private Closeable dbLock;
     private VersionSet versions;
+    private Compactor compactor;
     private LogWriter log;
     private RecoveryReport recovery;
     private volatile ReadState state;
     private volatile long lastSequence;
     private volatile boolean closed;
     private IOException writeFailure;
-    /** Set by a failed flush, under the write lock. */
+    /** Set by a failed flush or compaction, under the write lock. */
     private Exception backgroundError;
 
     private Sediment(Storage storage, Options options) {
         this.storage = storage;
         this.options = options;
         this.tables = new TableCache(storage);
-        this.flusher = options.backgroundWork()
+        this.background = options.backgroundWork()
                 ? Executors.newSingleThreadExecutor(task -> {
-                    Thread thread = new Thread(task, "sediment-flush");
+                    Thread thread = new Thread(task, "sediment-background");
                     thread.setDaemon(true);
                     return thread;
                 })
                 : null;
+        this.picker = new CompactionPicker(options);
     }
 
     public static Sediment open(Path directory, Options options) throws IOException {
@@ -185,8 +199,13 @@ public final class Sediment implements Closeable {
             }
             storage.syncFile(name);
         }
+        // With a clean manifest, an unlisted table is the output of a flush or compaction that never got recorded,
+        // or the input of a compaction that did: its data is in the logs or in listed tables either way. If the
+        // manifest lost its last edit, keep such files, so that what happened can still be inspected.
+        boolean deleteOrphans = versions.manifestBytesDropped() == 0;
         for (long number : orphanTables) {
-            notes.add(FileNames.table(number) + ": not listed in the manifest; kept, never read");
+            notes.add(FileNames.table(number) + ": not listed in the manifest; "
+                    + (deleteOrphans ? "deleted" : "kept, never read"));
         }
         if (versions.manifestBytesDropped() > 0) {
             notes.add("manifest: torn final edit, " + versions.manifestBytesDropped() + " bytes dropped");
@@ -200,6 +219,17 @@ public final class Sediment implements Closeable {
         state = new ReadState(memtable, null, versions.current());
         for (String name : obsoleteLogs) {
             storage.delete(name);
+        }
+        if (deleteOrphans) {
+            for (long number : orphanTables) {
+                storage.delete(FileNames.table(number));
+            }
+        }
+        compactor = new Compactor(storage, versions, tables, options);
+        if (background == null) {
+            runCompactions();
+        } else {
+            background.execute(this::runCompactions);
         }
     }
 
@@ -251,7 +281,8 @@ public final class Sediment implements Closeable {
         while (true) {
             checkWritable();
             if (backgroundError != null) {
-                throw new IOException("a background flush failed; reopen the database", backgroundError);
+                throw new IOException("a background flush or compaction failed; reopen the database",
+                        backgroundError);
             }
             ReadState current = state;
             if (current.memtable.approximateBytes() < options.memtableBytes()) {
@@ -278,10 +309,10 @@ public final class Sediment implements Closeable {
             Memtable frozen = current.memtable;
             state = new ReadState(new Memtable(), frozen, current.version);
             long frozenLastSequence = lastSequence;
-            if (flusher == null) {
+            if (background == null) {
                 flush(frozen, newLogNumber, frozenLastSequence);
             } else {
-                flusher.execute(() -> flush(frozen, newLogNumber, frozenLastSequence));
+                background.execute(() -> flush(frozen, newLogNumber, frozenLastSequence));
             }
         }
     }
@@ -310,10 +341,120 @@ public final class Sediment implements Closeable {
             // deleted again at open.
             deleteLogsBelow(firstLogStillNeeded);
         } catch (IOException | RuntimeException e) {
-            synchronized (writeLock) {
-                backgroundError = e;
-                writeLock.notifyAll();
+            failBackgroundWork(e);
+            return;
+        }
+        runCompactions();
+    }
+
+    /**
+     * Compacts until no level needs it, the database is closing, or something fails. Runs on the background
+     * thread, or in the writing thread without one; either way never alongside a flush, so the version changes
+     * one step at a time.
+     */
+    private void runCompactions() {
+        try {
+            while (!closed) {
+                Compaction compaction = picker.pick(versions.current());
+                // Only level 0 moves down for now; compactions between deeper levels come next.
+                if (compaction == null || compaction.level() != 0) {
+                    return;
+                }
+                compactor.run(compaction);
+                picker.compacted(compaction);
+                synchronized (writeLock) {
+                    state = new ReadState(state.memtable, state.immutable, versions.current());
+                    writeLock.notifyAll();
+                }
+                retire(compaction.allInputs());
             }
+        } catch (IOException | RuntimeException e) {
+            failBackgroundWork(e);
+        }
+    }
+
+    private void failBackgroundWork(Exception e) {
+        synchronized (writeLock) {
+            backgroundError = e;
+            writeLock.notifyAll();
+        }
+    }
+
+    /**
+     * Marks files a compaction replaced for deletion, and deletes those no pinned version names. A file moved down
+     * a level without being rewritten is still in use and is skipped.
+     */
+    private void retire(List<FileMeta> replaced) throws IOException {
+        Version current = versions.current();
+        List<Long> deletable;
+        synchronized (readers) {
+            for (FileMeta file : replaced) {
+                if (!contains(current, file.number())) {
+                    obsoleteTables.add(file.number());
+                }
+            }
+            deletable = takeDeletableTables();
+        }
+        deleteTables(deletable);
+    }
+
+    /** Removes from the obsolete set, and returns, every file no pinned version names. Holds {@code readers}. */
+    private List<Long> takeDeletableTables() {
+        List<Long> deletable = new ArrayList<>();
+        for (Long number : obsoleteTables) {
+            boolean inUse = false;
+            for (Version version : pinned.keySet()) {
+                if (contains(version, number)) {
+                    inUse = true;
+                    break;
+                }
+            }
+            if (!inUse) {
+                deletable.add(number);
+            }
+        }
+        obsoleteTables.removeAll(deletable);
+        return deletable;
+    }
+
+    private void deleteTables(List<Long> numbers) throws IOException {
+        for (long number : numbers) {
+            tables.evict(number);
+            storage.delete(FileNames.table(number));
+        }
+    }
+
+    private static boolean contains(Version version, long number) {
+        for (int level = 0; level < Version.LEVELS; level++) {
+            for (FileMeta file : version.files(level)) {
+                if (file.number() == number) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Reads the state to use and pins its version, so compaction cannot delete its files meanwhile. */
+    private ReadState pin() {
+        synchronized (readers) {
+            ReadState current = state;
+            pinned.merge(current.version, 1, Integer::sum);
+            return current;
+        }
+    }
+
+    void unpin(Version version) {
+        List<Long> deletable;
+        synchronized (readers) {
+            pinned.compute(version, (v, count) -> count == 1 ? null : count - 1);
+            deletable = obsoleteTables.isEmpty() ? List.of() : takeDeletableTables();
+        }
+        try {
+            deleteTables(deletable);
+        } catch (IOException e) {
+            // The read itself succeeded. Nothing reads these files any more; any left behind are unlisted, and
+            // the next open deletes them.
         }
     }
 
@@ -405,7 +546,7 @@ public final class Sediment implements Closeable {
 
     private Cursor scan(byte[] from, byte[] to, long sequence) {
         // Reading the sequence before the state, as get does, means everything up to it is in this state.
-        ReadState current = state;
+        ReadState current = pin();
         List<KvIterator> sources = new ArrayList<>();
         sources.add(current.memtable.kvIterator());
         if (current.immutable != null) {
@@ -413,7 +554,8 @@ public final class Sediment implements Closeable {
         }
         sources.add(new LazyTables(current.version));
         VisibleIterator entries = new VisibleIterator(new MergingIterator(sources), sequence);
-        return new Cursor(this, entries, from == null ? null : from.clone(), to == null ? null : to.clone());
+        return new Cursor(this, entries, from == null ? null : from.clone(), to == null ? null : to.clone(),
+                () -> unpin(current.version));
     }
 
     private long sequenceOf(Snapshot snapshot) {
@@ -429,15 +571,19 @@ public final class Sediment implements Closeable {
 
     private byte[] get(byte[] key, long snapshot) throws IOException {
         Objects.requireNonNull(key, "key");
-        ReadState current = state;
-        Lookup lookup = current.memtable.get(key, snapshot);
-        if (lookup.state() == Lookup.State.ABSENT && current.immutable != null) {
-            lookup = current.immutable.get(key, snapshot);
+        ReadState current = pin();
+        try {
+            Lookup lookup = current.memtable.get(key, snapshot);
+            if (lookup.state() == Lookup.State.ABSENT && current.immutable != null) {
+                lookup = current.immutable.get(key, snapshot);
+            }
+            if (lookup.state() == Lookup.State.ABSENT) {
+                lookup = getFromTables(current.version, key, snapshot);
+            }
+            return lookup.state() == Lookup.State.FOUND ? lookup.value().clone() : null;
+        } finally {
+            unpin(current.version);
         }
-        if (lookup.state() == Lookup.State.ABSENT) {
-            lookup = getFromTables(current.version, key, snapshot);
-        }
-        return lookup.state() == Lookup.State.FOUND ? lookup.value().clone() : null;
     }
 
     /** Level 0 newest file first, since its files overlap; then each deeper level, where at most one file can match. */
@@ -479,7 +625,10 @@ public final class Sediment implements Closeable {
         }
     }
 
-    /** Syncs the log, unless a write already failed, and releases the database. */
+    /**
+     * Lets a flush in progress finish, stops background work after the compaction in progress, syncs the log
+     * unless a write already failed, and releases the database. Cursors still open stop working.
+     */
     @Override
     public void close() throws IOException {
         synchronized (writeLock) {
@@ -487,45 +636,67 @@ public final class Sediment implements Closeable {
                 return;
             }
             closed = true;
-            try {
-                // A flush in progress still needs the manifest and the storage; let it finish.
-                while (state.immutable != null && backgroundError == null) {
-                    awaitStateChange();
-                }
-                if (writeFailure == null) {
-                    log.sync();
-                }
-            } finally {
+            // A flush in progress still needs the manifest and the storage; let it finish.
+            while (state.immutable != null && backgroundError == null) {
+                awaitStateChange();
+            }
+        }
+        try {
+            // Outside the write lock: the background thread takes it to publish its last result.
+            stopBackgroundWork();
+        } finally {
+            synchronized (writeLock) {
                 try {
-                    stopFlusher();
-                    log.close();
-                    tables.close();
-                    versions.close();
+                    if (writeFailure == null) {
+                        log.sync();
+                    }
                 } finally {
-                    dbLock.close();
+                    try {
+                        log.close();
+                        tables.close();
+                        versions.close();
+                    } finally {
+                        dbLock.close();
+                    }
                 }
             }
         }
     }
 
-    private void stopFlusher() throws InterruptedIOException {
-        if (flusher == null) {
+    private void stopBackgroundWork() throws InterruptedIOException {
+        if (background == null) {
             return;
         }
-        flusher.shutdown();
+        background.shutdown();
         try {
-            if (!flusher.awaitTermination(1, TimeUnit.MINUTES)) {
-                throw new InterruptedIOException("flush thread did not stop");
+            if (!background.awaitTermination(1, TimeUnit.MINUTES)) {
+                throw new InterruptedIOException("background thread did not stop");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InterruptedIOException("interrupted while stopping the flush thread");
+            throw new InterruptedIOException("interrupted while stopping the background thread");
         }
+    }
+
+    /** Files per level of the current version; for tests and, later, metrics. */
+    int[] filesPerLevel() {
+        Version version = state.version;
+        int[] counts = new int[Version.LEVELS];
+        for (int level = 0; level < Version.LEVELS; level++) {
+            counts[level] = version.files(level).size();
+        }
+        return counts;
+    }
+
+    /** The current version; for tests. */
+    Version currentVersion() {
+        return state.version;
     }
 
     private void releaseAfterFailedOpen() throws IOException {
         try {
-            stopFlusher();
+            closed = true;
+            stopBackgroundWork();
             tables.close();
         } finally {
             if (versions != null) {
@@ -563,7 +734,7 @@ public final class Sediment implements Closeable {
             if (merged == null) {
                 List<KvIterator> sources = new ArrayList<>();
                 for (int level = 0; level < Version.LEVELS; level++) {
-                    // Deeper levels could use one concatenating iterator each; with no compaction yet they are empty.
+                    // Deeper levels could use one concatenating iterator each, since their files do not overlap.
                     for (FileMeta file : version.files(level)) {
                         sources.add(tables.get(file.number()).iterator());
                     }

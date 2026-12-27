@@ -43,9 +43,12 @@ class ModelTest {
         Options options = workload.random.nextBoolean()
                 ? Options.defaults()
                 : Options.defaults().withSyncMode(SyncMode.NONE);
-        // Small memtables so that most runs flush several tables and read across them. Flushing in the writing
-        // thread keeps each seed repeatable.
-        options = options.withMemtableBytes(256 + workload.random.nextInt(4096)).withBackgroundWork(false);
+        // Small memtables, level-0 triggers and files, so that most runs flush and compact many times. Doing that
+        // work in the writing thread keeps each seed repeatable.
+        options = options.withMemtableBytes(256 + workload.random.nextInt(4096))
+                .withLevelZeroCompactionTrigger(2 + workload.random.nextInt(3))
+                .withTargetFileBytes(512 + workload.random.nextInt(4096))
+                .withBackgroundWork(false);
         Sediment db = Sediment.open(storage, options);
         // At most one open snapshot, with a copy of the model as it was when the snapshot was taken.
         Snapshot snapshot = null;

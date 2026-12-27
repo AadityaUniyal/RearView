@@ -2,6 +2,7 @@ package io.github.aadityauniyal.sediment;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.aadityauniyal.sediment.storage.ReadableFile;
@@ -77,33 +78,63 @@ class TableRecoveryTest {
         }
     }
 
-    @Test
-    void aTableTheManifestDoesNotListIsReportedKeptAndNeverRead() throws IOException {
-        SimStorage storage = new SimStorage(3);
+    /** What a flush interrupted between writing its table and recording it would leave behind. */
+    private static byte[] leaveUnlistedTable(SimStorage storage) throws IOException {
         try (Sediment db = Sediment.open(storage, small())) {
             for (int i = 0; i < 100; i++) {
                 db.put(b(String.format("key%03d", i)), b("v" + i));
             }
         }
-        // What a flush interrupted between writing its table and recording it would leave behind.
         byte[] junk = b("an unfinished table");
         try (WritableFile file = storage.create("000999.sst")) {
             file.append(junk);
             file.sync();
         }
         storage.syncDirectory();
+        return junk;
+    }
 
+    @Test
+    void aTableTheManifestDoesNotListIsReportedAndDeleted() throws IOException {
+        SimStorage storage = new SimStorage(3);
+        leaveUnlistedTable(storage);
         try (Sediment db = Sediment.open(storage, small())) {
             RecoveryReport report = db.recoveryReport();
             assertEquals(List.of(999L), report.orphanTables());
-            assertTrue(report.notes().stream().anyMatch(note -> note.startsWith("000999.sst")), report.toString());
-            // More flushes must not reuse the number.
+            assertTrue(report.notes().contains("000999.sst: not listed in the manifest; deleted"), report.toString());
+            assertFalse(storage.exists("000999.sst"));
+            // Its number is still never handed out again.
             for (int i = 0; i < 200; i++) {
                 db.put(b(String.format("more%03d", i)), b("w"));
             }
+            assertFalse(storage.exists("000999.sst"));
             for (int i = 0; i < 100; i++) {
                 assertArrayEquals(b("v" + i), db.get(b(String.format("key%03d", i))));
             }
+        }
+    }
+
+    @Test
+    void anUnlistedTableIsKeptWhenTheManifestLostItsLastEdit() throws IOException {
+        SimStorage storage = new SimStorage(4);
+        byte[] junk = leaveUnlistedTable(storage);
+        String manifest = storage.list().stream().filter(name -> name.startsWith("MANIFEST-")).findFirst().orElseThrow();
+        // A torn final edit: the first bytes of a record that never finished.
+        byte[] contents;
+        try (ReadableFile file = storage.open(manifest)) {
+            contents = file.read(0, (int) file.size());
+        }
+        try (WritableFile file = storage.create(manifest)) {
+            file.append(contents);
+            file.append(new byte[] {1, 2, 3, 4, 5, 6, 7});
+            file.sync();
+        }
+        storage.syncDirectory();
+        try (Sediment db = Sediment.open(storage, small())) {
+            RecoveryReport report = db.recoveryReport();
+            assertEquals(List.of(999L), report.orphanTables());
+            assertTrue(report.notes().contains("000999.sst: not listed in the manifest; kept, never read"),
+                    report.toString());
         }
         try (ReadableFile file = storage.open("000999.sst")) {
             assertArrayEquals(junk, file.read(0, (int) file.size()));

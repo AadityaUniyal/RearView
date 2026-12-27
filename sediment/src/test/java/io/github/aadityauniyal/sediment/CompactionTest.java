@@ -1,0 +1,161 @@
+package io.github.aadityauniyal.sediment;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.aadityauniyal.sediment.internal.FileMeta;
+import io.github.aadityauniyal.sediment.internal.InternalKey;
+import io.github.aadityauniyal.sediment.internal.Version;
+import io.github.aadityauniyal.sediment.storage.DiskStorage;
+import io.github.aadityauniyal.sediment.storage.SimStorage;
+import io.github.aadityauniyal.sediment.storage.Storage;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class CompactionTest {
+
+    @TempDir
+    Path dir;
+
+    private static byte[] b(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    static Options compactOften(boolean background) {
+        return Options.defaults()
+                .withMemtableBytes(1024)
+                .withLevelZeroCompactionTrigger(2)
+                .withTargetFileBytes(2048)
+                .withBackgroundWork(background);
+    }
+
+    /** Random puts and deletes over a few hundred keys, applied to the database and the model. */
+    private static void churn(Sediment db, TreeMap<byte[], byte[]> model, Random random, int writes)
+            throws IOException {
+        for (int i = 0; i < writes; i++) {
+            byte[] key = b(String.format("key%03d", random.nextInt(300)));
+            if (random.nextInt(5) == 0) {
+                db.delete(key);
+                model.remove(key);
+            } else {
+                byte[] value = b("value-" + i);
+                db.put(key, value);
+                model.put(key, value);
+            }
+        }
+    }
+
+    private static void assertSameAsModel(Sediment db, TreeMap<byte[], byte[]> model) throws IOException {
+        for (int i = 0; i < 300; i++) {
+            byte[] key = b(String.format("key%03d", i));
+            assertArrayEquals(model.get(key), db.get(key), "key" + i);
+        }
+        List<String> scanned = new ArrayList<>();
+        try (Cursor cursor = db.scan(null, null)) {
+            while (cursor.next()) {
+                scanned.add(new String(cursor.key(), StandardCharsets.UTF_8));
+            }
+        }
+        List<String> expected = new ArrayList<>();
+        for (Map.Entry<byte[], byte[]> entry : model.entrySet()) {
+            expected.add(new String(entry.getKey(), StandardCharsets.UTF_8));
+        }
+        assertEquals(expected, scanned);
+    }
+
+    private static long tablesOnDisk(Storage storage) throws IOException {
+        return storage.list().stream().filter(name -> name.endsWith(".sst")).count();
+    }
+
+    private static int tablesListed(Sediment db) {
+        int count = 0;
+        for (int files : db.filesPerLevel()) {
+            count += files;
+        }
+        return count;
+    }
+
+    /** In levels 1 and deeper, files are in key order and no user key appears in two files. */
+    static void assertLevelsDoNotOverlap(Version version) {
+        for (int level = 1; level < Version.LEVELS; level++) {
+            List<FileMeta> files = version.files(level);
+            for (int i = 1; i < files.size(); i++) {
+                byte[] previousLargest = InternalKey.userKeyOf(files.get(i - 1).largest());
+                byte[] smallest = InternalKey.userKeyOf(files.get(i).smallest());
+                assertTrue(Bytes.compare(previousLargest, smallest) < 0,
+                        "level " + level + ": " + files.get(i - 1) + " and " + files.get(i) + " overlap");
+            }
+        }
+    }
+
+    @Test
+    void levelZeroIsCompactedIntoNonOverlappingLevelOneFiles() throws IOException {
+        SimStorage storage = new SimStorage(1);
+        TreeMap<byte[], byte[]> model = Workload.newModel();
+        try (Sediment db = Sediment.open(storage, compactOften(false))) {
+            churn(db, model, new Random(1), 4000);
+            int[] files = db.filesPerLevel();
+            assertTrue(files[0] < 2, "level 0 holds " + files[0] + " files");
+            assertTrue(files[1] > 1, "level 1 holds " + files[1] + " files");
+            assertLevelsDoNotOverlap(db.currentVersion());
+            assertSameAsModel(db, model);
+            // Replaced files are gone from the disk once nothing reads them.
+            assertEquals(tablesListed(db), tablesOnDisk(storage));
+        }
+        try (Sediment db = Sediment.open(storage, compactOften(false))) {
+            assertSameAsModel(db, model);
+        }
+    }
+
+    @Test
+    void anOpenCursorKeepsTheFilesItReadsUntilItIsClosed() throws IOException {
+        SimStorage storage = new SimStorage(2);
+        TreeMap<byte[], byte[]> model = Workload.newModel();
+        Random random = new Random(2);
+        try (Sediment db = Sediment.open(storage, compactOften(false))) {
+            churn(db, model, random, 1000);
+            TreeMap<byte[], byte[]> before = new TreeMap<>(model);
+            Cursor cursor = db.scan(null, null);
+            churn(db, model, random, 2000);
+            assertTrue(tablesOnDisk(storage) > tablesListed(db), "compaction deleted files the cursor needs");
+
+            List<String> seen = new ArrayList<>();
+            while (cursor.next()) {
+                seen.add(new String(cursor.key(), StandardCharsets.UTF_8) + "="
+                        + new String(cursor.value(), StandardCharsets.UTF_8));
+            }
+            List<String> expected = new ArrayList<>();
+            before.forEach((k, v) -> expected.add(new String(k, StandardCharsets.UTF_8) + "="
+                    + new String(v, StandardCharsets.UTF_8)));
+            assertEquals(expected, seen);
+
+            cursor.close();
+            assertEquals(tablesListed(db), tablesOnDisk(storage));
+            assertSameAsModel(db, model);
+        }
+    }
+
+    @Test
+    void compactsOnABackgroundThreadOnRealDisk() throws IOException {
+        DiskStorage storage = new DiskStorage(dir);
+        TreeMap<byte[], byte[]> model = Workload.newModel();
+        try (Sediment db = Sediment.open(storage, compactOften(true))) {
+            churn(db, model, new Random(3), 5000);
+            assertSameAsModel(db, model);
+        }
+        try (Sediment db = Sediment.open(storage, compactOften(true))) {
+            assertSameAsModel(db, model);
+            assertLevelsDoNotOverlap(db.currentVersion());
+            assertTrue(db.filesPerLevel()[1] > 0);
+        }
+    }
+}

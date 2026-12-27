@@ -199,28 +199,29 @@ class CrashTest {
     static String checkEveryBatchMode(Storage storage, SimStorage disk, Workload workload) throws IOException {
         TreeMap<byte[], byte[]> model = Workload.newModel();
         Options options = flushOften(workload, SyncMode.EVERY_BATCH);
-        Sediment db = Sediment.open(storage, options);
-        for (int step = 0; step < STEPS; step++) {
-            if (workload.random.nextInt(100) < 90) {
-                WriteBatch batch = workload.batch();
-                db.write(batch);
-                Workload.apply(batch, model);
-            } else {
-                disk.crash();
-                try {
+        int step = 0;
+        try {
+            Sediment db = Sediment.open(storage, options);
+            for (; step < STEPS; step++) {
+                if (workload.random.nextInt(100) < 90) {
+                    WriteBatch batch = workload.batch();
+                    db.write(batch);
+                    Workload.apply(batch, model);
+                } else {
+                    disk.crash();
                     db = Sediment.open(storage, options);
-                } catch (CorruptionException e) {
-                    // Detected damage is still a broken guarantee: acknowledged writes cannot be read back.
-                    return "seed " + workload.seed + ", step " + step + ": reopen after a crash failed: "
-                            + e.getMessage();
-                }
-                if (!Workload.sameContents(db, model, workload.keys)) {
-                    return "seed " + workload.seed + ", step " + step
-                            + ": acknowledged writes missing or wrong after a crash";
+                    if (!Workload.sameContents(db, model, workload.keys)) {
+                        return "seed " + workload.seed + ", step " + step
+                                + ": acknowledged writes missing or wrong after a crash";
+                    }
                 }
             }
+            db.close();
+        } catch (IOException e) {
+            // Damage found on reopen, on a read or by a compaction is still a broken guarantee: acknowledged
+            // writes cannot be read back.
+            return "seed " + workload.seed + ", step " + step + ": " + e;
         }
-        db.close();
         return null;
     }
 }
