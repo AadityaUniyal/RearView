@@ -14,7 +14,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Plan the phases (this file)
 - [x] Write the development workflow ([WORKFLOW.md](WORKFLOW.md))
 - [x] README
-- [ ] Maven parent and the `sediment` module, with unsigned byte comparison and its tests
+- [x] Maven parent and the `sediment` module, with unsigned byte comparison and its tests
 - [ ] CI: build and test on every push
 
 **Ends with:** a green CI badge on an empty but real engine module.
