@@ -4,6 +4,7 @@ import io.github.aadityauniyal.sediment.internal.FileNames;
 import io.github.aadityauniyal.sediment.internal.InternalKey;
 import io.github.aadityauniyal.sediment.internal.LogReader;
 import io.github.aadityauniyal.sediment.internal.LogWriter;
+import io.github.aadityauniyal.sediment.internal.Lookup;
 import io.github.aadityauniyal.sediment.internal.Memtable;
 import io.github.aadityauniyal.sediment.storage.DiskStorage;
 import io.github.aadityauniyal.sediment.storage.ReadableFile;
@@ -167,8 +168,8 @@ public final class Sediment implements Closeable {
     public byte[] get(byte[] key) {
         Objects.requireNonNull(key, "key");
         checkOpen();
-        Memtable.Lookup lookup = memtable.get(key, lastSequence);
-        return lookup.state() == Memtable.Lookup.State.FOUND ? lookup.value().clone() : null;
+        Lookup lookup = memtable.get(key, lastSequence);
+        return lookup.state() == Lookup.State.FOUND ? lookup.value().clone() : null;
     }
 
     /** Makes every write so far durable. Needed only with {@link SyncMode#NONE}. */

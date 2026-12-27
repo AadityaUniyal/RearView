@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aadityauniyal.sediment.internal.Memtable.Lookup.State;
+import io.github.aadityauniyal.sediment.internal.Lookup.State;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -22,7 +22,7 @@ class MemtableTest {
         memtable.add(1, ValueType.VALUE, b("k"), b("v1"));
         memtable.add(2, ValueType.VALUE, b("k"), b("v2"));
 
-        Memtable.Lookup lookup = memtable.get(b("k"), 10);
+        Lookup lookup = memtable.get(b("k"), 10);
         assertEquals(State.FOUND, lookup.state());
         assertArrayEquals(b("v2"), lookup.value());
     }
