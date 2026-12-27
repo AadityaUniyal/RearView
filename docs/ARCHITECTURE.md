@@ -98,8 +98,11 @@ visible to the snapshot, and skips tombstones.
 [crc32c u32][length u32][type u8][payload]
 payload = sequence u64, count u32, then per entry: op u8, keyLen varint, key, valueLen varint, value
 ```
-The CRC covers length, type and payload. Recovery reads records until the first short or bad one, treats
-everything after it as a torn write, and truncates the file there.
+The CRC covers length, type and payload. Recovery reads records until the first short or bad one and treats
+everything after it as a torn write. It never appends to an old log: new writes go to a new log file, so the
+torn tail needs no truncation. Each replayed log is fsynced before new writes start. Otherwise a crash could
+keep a newer log while losing the unsynced end of an older one, and the database would come back with a gap
+in its history.
 
 **SSTable**
 ```text

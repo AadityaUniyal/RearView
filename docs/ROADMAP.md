@@ -44,7 +44,7 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [x] Memtable on a skip list, with tombstones
 - [x] `WriteBatch` and its encoding
 - [x] `Sediment.open`, `put`, `get`, `delete`, `write`, `close`, backed by WAL and memtable
-- [ ] Recovery: replay the WAL on open
+- [x] Recovery: replay the WAL on open
 - [ ] `SyncMode` options
 - [ ] Model-based test against `TreeMap`, seeded
 - [ ] Crash test: random crashes on `SimStorage`, then check the durability contract

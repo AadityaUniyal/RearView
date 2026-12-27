@@ -74,6 +74,7 @@ class DiskStorageTest {
         storage.rename("a", "b");
         assertEquals(List.of("b"), storage.list());
 
+        storage.syncFile("b");
         storage.delete("b");
         assertFalse(storage.exists("b"));
         assertTrue(storage.list().isEmpty());

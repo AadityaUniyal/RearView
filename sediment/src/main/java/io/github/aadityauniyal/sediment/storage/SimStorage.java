@@ -104,6 +104,16 @@ public final class SimStorage implements Storage {
         durable = new HashMap<>(live);
     }
 
+    @Override
+    public synchronized void syncFile(String name) throws IOException {
+        SimFile file = live.get(Storage.checkName(name));
+        if (file == null) {
+            throw new NoSuchFileException(name);
+        }
+        file.syncedLength = file.length;
+        syncCalls++;
+    }
+
     private synchronized void checkAlive(int handleGeneration) throws IOException {
         if (handleGeneration != generation) {
             throw new IOException("storage crashed; this handle is gone");

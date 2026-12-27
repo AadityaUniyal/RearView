@@ -75,6 +75,13 @@ public final class DiskStorage implements Storage {
         }
     }
 
+    @Override
+    public void syncFile(String name) throws IOException {
+        try (FileChannel channel = FileChannel.open(path(name), StandardOpenOption.WRITE)) {
+            channel.force(true);
+        }
+    }
+
     private Path path(String name) {
         return directory.resolve(Storage.checkName(name));
     }

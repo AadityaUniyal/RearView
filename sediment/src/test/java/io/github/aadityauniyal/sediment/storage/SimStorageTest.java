@@ -102,6 +102,20 @@ class SimStorageTest {
     }
 
     @Test
+    void syncFileMakesAnotherHandlesWritesDurable() throws IOException {
+        SimStorage storage = new SimStorage(1);
+        WritableFile file = storage.create("a");
+        storage.syncDirectory();
+        file.append(new byte[] {1, 2, 3, 4});
+
+        storage.syncFile("a");
+        storage.crash();
+
+        assertArrayEquals(new byte[] {1, 2, 3, 4}, readAll(storage, "a"));
+        assertThrows(java.nio.file.NoSuchFileException.class, () -> storage.syncFile("missing"));
+    }
+
+    @Test
     void countsSyncCalls() throws IOException {
         SimStorage storage = new SimStorage(1);
         WritableFile file = storage.create("a");

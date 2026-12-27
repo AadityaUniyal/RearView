@@ -36,6 +36,9 @@ public interface Storage {
     /** Makes earlier creates, renames and deletes durable. */
     void syncDirectory() throws IOException;
 
+    /** Makes every byte of an existing file durable, including bytes written by an earlier process. */
+    void syncFile(String name) throws IOException;
+
     /** File names are plain names: letters, digits, dot, dash and underscore, and never "." or "..". */
     Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9._-]+");
 

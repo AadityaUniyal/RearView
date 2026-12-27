@@ -2,13 +2,18 @@ package io.github.aadityauniyal.sediment;
 
 import io.github.aadityauniyal.sediment.internal.FileNames;
 import io.github.aadityauniyal.sediment.internal.InternalKey;
+import io.github.aadityauniyal.sediment.internal.LogReader;
 import io.github.aadityauniyal.sediment.internal.LogWriter;
 import io.github.aadityauniyal.sediment.internal.Memtable;
 import io.github.aadityauniyal.sediment.storage.DiskStorage;
+import io.github.aadityauniyal.sediment.storage.ReadableFile;
 import io.github.aadityauniyal.sediment.storage.Storage;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -28,6 +33,7 @@ public final class Sediment implements Closeable {
     private final Memtable memtable = new Memtable();
 
     private LogWriter log;
+    private RecoveryReport recovery;
     private volatile long lastSequence;
     private volatile boolean closed;
     private IOException writeFailure;
@@ -47,15 +53,53 @@ public final class Sediment implements Closeable {
         return db;
     }
 
+    /**
+     * Replays every write-ahead log in file-number order, then starts a new log.
+     *
+     * <p>Old logs are never appended to, so a torn tail can stay where it is. Each replayed log is fsynced before
+     * the new log takes writes: otherwise a crash could keep the new log while losing the unsynced end of an old
+     * one, and the database would reopen with a gap in its history.
+     */
     private void start() throws IOException {
+        List<Long> logNumbers = new ArrayList<>();
         for (String name : storage.list()) {
-            if (FileNames.parseLog(name).isPresent()) {
-                // Replaying existing logs is the next step; refuse rather than silently ignore them.
-                throw new IllegalStateException("database has existing logs and recovery is not implemented yet");
-            }
+            FileNames.parseLog(name).ifPresent(logNumbers::add);
         }
-        log = new LogWriter(storage.create(FileNames.log(1)));
+        Collections.sort(logNumbers);
+
+        long batches = 0;
+        long dropped = 0;
+        List<String> notes = new ArrayList<>();
+        for (long number : logNumbers) {
+            String name = FileNames.log(number);
+            try (ReadableFile file = storage.open(name)) {
+                LogReader reader = new LogReader(file);
+                for (byte[] record = reader.next(); record != null; record = reader.next()) {
+                    WriteBatch.Decoded decoded = WriteBatch.decode(record);
+                    if (decoded.sequence != lastSequence + 1) {
+                        throw new CorruptionException(name + ": batch at sequence " + decoded.sequence
+                                + " does not follow " + lastSequence);
+                    }
+                    apply(decoded.batch, decoded.sequence);
+                    batches++;
+                }
+                if (reader.stopReason() != null) {
+                    dropped += reader.droppedBytes();
+                    notes.add(name + ": " + reader.stopReason() + ", " + reader.droppedBytes() + " bytes dropped");
+                }
+            }
+            storage.syncFile(name);
+        }
+        recovery = new RecoveryReport(logNumbers.size(), batches, dropped, notes);
+
+        long next = logNumbers.isEmpty() ? 1 : logNumbers.get(logNumbers.size() - 1) + 1;
+        log = new LogWriter(storage.create(FileNames.log(next)));
         storage.syncDirectory();
+    }
+
+    /** What opening the database replayed and what it had to drop. */
+    public RecoveryReport recoveryReport() {
+        return recovery;
     }
 
     public void put(byte[] key, byte[] value) throws IOException {
@@ -89,12 +133,17 @@ public final class Sediment implements Closeable {
                 writeFailure = e;
                 throw e;
             }
-            long sequence = first;
-            for (WriteBatch.Op op : batch.ops()) {
-                memtable.add(sequence++, op.type, op.key, op.value);
-            }
-            lastSequence = last;
+            apply(batch, first);
         }
+    }
+
+    /** Adds a batch to the memtable, then publishes its last sequence so readers see it all at once. */
+    private void apply(WriteBatch batch, long firstSequence) {
+        long sequence = firstSequence;
+        for (WriteBatch.Op op : batch.ops()) {
+            memtable.add(sequence++, op.type, op.key, op.value);
+        }
+        lastSequence = sequence - 1;
     }
 
     /** The current value for {@code key}, or {@code null} if it has none. */
