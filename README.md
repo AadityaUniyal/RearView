@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Sediment has a crash-tested write-ahead log and memtable (Phase 2 done). Next: SSTables. See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment flushes to SSTables with Bloom filters and a manifest, and has range scans and snapshots, all crash- and corruption-tested (Phase 3 done). Next: compaction. See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 

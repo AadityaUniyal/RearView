@@ -77,8 +77,13 @@ Keys and values are byte arrays. Keys are ordered by unsigned lexicographic comp
    shows `NONE` plus the caller's own `sync()` schedule is not enough.
 3. Entries go into the **memtable**, a skip list ordered by (user key ascending, sequence descending).
 4. When the memtable passes its size limit (default 4 MiB) it becomes **immutable**, a new memtable and a new
-   WAL file start, and a background thread flushes it to an SSTable in level 0.
-5. Once the flush is recorded in the manifest, the old WAL file is deleted.
+   WAL file start, and a background thread flushes it to an SSTable in level 0. The old WAL is fsynced before
+   writes move to the new one, so `SyncMode.NONE` cannot leave a gap between them. If the previous flush is
+   still running when the memtable fills again, the write waits for it: memory stays bounded.
+5. Once the flush is recorded in the manifest, the old WAL files are deleted. The delete is not synced: a WAL
+   that comes back after a crash is older than the manifest's WAL number, so open ignores it and deletes it
+   again.
+6. A flush that fails stops further writes, as a failed WAL write does; reopening the database recovers.
 
 **Durability contract:** with `SyncMode.EVERY_BATCH`, every write whose call has returned survives a crash. The
 crash tests check exactly this sentence.
@@ -89,8 +94,14 @@ crash tests check exactly this sentence.
 per deeper level, found by binary search on key ranges. A Bloom filter is checked before any data block is read.
 The first entry found wins. A tombstone means "absent".
 
-`scan` merges iterators from every source with a priority queue, keeps only the newest version of each key
-visible to the snapshot, and skips tombstones.
+`scan(from, to)` returns a cursor over `[from, to)`. It merges iterators from every source, keeps only the
+newest version of each key visible to the read's sequence, and skips tombstones. The merge finds the smallest
+key with a linear pass over its sources: there are only a few (two memtables, the level-0 files, one per deeper
+level), so a heap would not pay for itself.
+
+**Snapshots:** `snapshot()` pins the current sequence number; `get` and `scan` can read at it. Nothing is
+removed before compaction exists, so a snapshot needs no more than its number for now. Compaction must keep every
+version an open snapshot can see, which is why snapshots are closed when no longer needed.
 
 ### On-disk formats
 
@@ -111,14 +122,27 @@ in its history.
 ```
 - Data blocks of about 4 KiB. Keys are prefix-compressed against the previous key, with a full "restart" key
   every 16 entries so a block can be binary-searched.
-- Filter block: a Bloom filter at 10 bits per key (about 1% false positives).
+- Filter block: one Bloom filter for the whole table over its user keys, at 10 bits per key (about 1% false
+  positives). One filter per table instead of one per block keeps the format simple; a table is small enough
+  that the filter costs one read when the table is opened, and it stays in memory.
 - Index block: the last key of each data block, with its offset and size.
 - Footer: offsets of the filter and index blocks and a magic number.
 - Every block ends with a CRC32C. A checksum mismatch is reported as corruption, never returned as data.
 
 **Manifest:** an append-only log of version edits (files added or removed per level, next file number, last
-sequence, live WAL number). A file named `CURRENT` names the live manifest and is replaced by writing a
-temporary file, fsyncing it and renaming it over the old one.
+sequence, live WAL number), in the WAL record format. A file named `CURRENT` names the live manifest and is
+replaced by writing a temporary file, fsyncing it, renaming it over the old one and fsyncing the directory.
+Each open starts a new manifest holding the whole state, so manifests do not grow across restarts. A torn
+final edit is ignored and reported: it was never acknowledged, so the logs it would have retired still exist.
+
+**Lock:** a `LOCK` file, held with an OS file lock while the database is open, so a second process (or a second
+handle in the same process) cannot open it at the same time.
+
+**Recovery:** read `CURRENT` and the manifest, check that every table it lists exists, replay the WAL files the
+manifest still needs, then start a new manifest and a new WAL. Every numbered file found on disk is marked as
+used, so no file number is ever handed out twice. Table files the manifest does not list are left by a flush
+interrupted before its manifest edit; their data is still in the WAL. They are reported as orphans in the
+recovery report, kept for inspection and never read.
 
 ### Levels and compaction
 
