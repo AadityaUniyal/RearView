@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Phase 0, foundations. See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment has a crash-tested write-ahead log and memtable (Phase 2 done). Next: SSTables. See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 
