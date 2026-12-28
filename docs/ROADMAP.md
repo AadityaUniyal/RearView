@@ -26,6 +26,7 @@ has feeds for.
 - [x] `rearview-server` module with a `Feed` record: id, city, agency, static GTFS URL, live feed URL, how the
       key is sent, licence note, status
 - [x] Parse GTFS-Realtime vehicle positions with the official bindings
+- [x] Read a static GTFS zip: routes, stops, trips and stop times
 - [ ] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
       missing trip ids and clock skew, and the true arrival times it used
 - [ ] Poller per feed, with its own interval, timeout, backoff and request limit
@@ -107,7 +108,7 @@ has feeds for.
 
 ## Phase 6: Reliability
 
-- [ ] Static GTFS loader: routes, stops, trips, stop sequence
+- [ ] Static GTFS: service calendars, and reloading when the publisher updates it
 - [ ] Stop arrival detection within a distance threshold
 - [ ] Headways per route, direction and stop
 - [ ] Average and excess wait
