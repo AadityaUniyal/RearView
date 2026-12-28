@@ -41,9 +41,9 @@ web (Next.js + MapLibre): Route reliability · Stop · Replay · Live context ·
 ```text
 RearView/
 ├── sediment/          LSM storage engine, JDK only
-├── rearview-core/     ping model, key encoding, PingStore, the Sediment store, reliability maths
+├── rearview-core/     pings, keys, PingStore and ReliabilityStore on Sediment, headway and wait maths
 ├── rearview-stores/   the same PingStore on RocksDB and Postgres, kept apart so their drivers stay out of the server
-├── rearview-server/   Spring Boot: poller, recorder, ingest, REST API
+├── rearview-server/   Spring Boot: poller, recorder, ingest, static GTFS, arrival detection, hourly summaries, REST API
 ├── rearview-bench/    workload replay and JMH benchmarks: Sediment vs RocksDB vs Postgres
 ├── web/               Next.js + MapLibre frontend
 └── docs/
@@ -231,8 +231,9 @@ retention, export and removing a feed each work on a single range, and two citie
 | --- | --- | --- | --- |
 | Pings by vehicle | `feedId u16, 0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
 | Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
-| Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | arrival details | headways at a stop |
-| Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64` | summary | the commuter view |
+| Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | direction, stop sequence, trip | headways at a stop |
+| Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
+| Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
 
 A ping is stored with a version byte first, then latitude and longitude as `int32` microdegrees, bearing, speed,
 route and trip ids, and the time it was received.
@@ -255,16 +256,33 @@ route and trip ids, and the time it was received.
 
 ### Reliability
 
-- **Stop arrival:** a vehicle on a trip that serves stop S is counted as arriving the first time a ping places it
-  within 50 m of S (configurable). Interpolating between pings is a later improvement, measured against this
-  first version.
-- **Headway:** the time between consecutive arrivals of the same route and direction at the same stop.
-- **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`. It grows
-  when buses bunch, even if the number of buses stays the same.
-- **Excess wait:** `AWT − scheduled wait`, where the static schedule allows it. If schedule matching turns out to
-  be unreliable for a feed, RearView reports the headway figures only and says so.
-- **Late data and watermark:** an hour's summary is finalised 15 minutes after the hour ends. A ping that arrives
-  after that is still stored, counted as late, and marks that hour for recomputation.
+Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md).
+
+- **Timetable:** the static GTFS gives the time zone (`agency.txt`) and the days each service runs
+  (`calendar.txt`, `calendar_dates.txt`). Times count from noon minus twelve hours, as GTFS defines, so trips keep
+  their wall-clock times on the days clocks change. The zip is fetched again from time to time and swapped in only
+  if it changed, parses and has trips; a bad upload leaves the previous version in use.
+- **Stop arrival:** a bus on a trip arrives at a stop the first time a ping puts it within 50 m. Stops are matched
+  in trip order, once each. A later stop is accepted only if the timetable says the bus could have got there,
+  which stops a ping matching a stop across the road on the way back. A stop passed between pings gets no
+  arrival rather than a guessed one; filling it by interpolation is the next improvement to measure.
+- **Headway:** the time between consecutive arrivals of the same route and direction at the same stop. A gap over
+  two hours is a break in service, not a headway.
+- **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`, which is
+  half the mean headway times `1 + cv²`. It grows when buses bunch, even if the number of buses stays the same.
+  It assumes passengers do not time their arrival, which suits frequent routes better than a bus every half hour.
+  Summaries keep the count, sum and sum of squares, so hours combine exactly into weeks.
+- **Excess wait:** `AWT − scheduled AWT`, both from headways closing in the same hour. Only feeds with a time
+  zone and their own calendar have it; others get headway figures and no excess wait.
+- **Hours:** the feed's local hours, so 8 to 9 in Delhi is 08:00 to 09:00 IST. An hour starts on any quarter hour
+  in UTC, as every zone's offset is a whole number of quarter hours (India is +5:30).
+- **Watermark:** an hour is finished 15 minutes after it ends. Its arrivals, a summary for every route, direction
+  and stop that had a bus or a scheduled one, and the new watermark are written in one batch. A stop with
+  scheduled buses and none seen gets a summary with no arrivals, so a cancelled hour shows up.
+- **Late data:** a ping for a finished hour is stored and marks its hour, before and after the write. The hour and
+  the hours that read from it are summarized again. Writing an hour again replaces it, using the hour's manifest of
+  what it wrote, and removes the mark only if it still has the value read before recomputing, so pings that land
+  during a recomputation are not lost.
 
 ### REST API (first version)
 

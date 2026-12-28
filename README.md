@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Sediment is complete (Phases 2–4). RearView polls, records and grades any city's GTFS-Realtime feed, built and tested on a simulator (Phase 1), and stores its pings in Sediment, with the same store also on RocksDB and Postgres for comparison (Phase 5). Next: reliability (Phase 6). See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment is complete (Phases 2–4). RearView polls, records and grades any city's GTFS-Realtime feed, built and tested on a simulator (Phase 1), and stores its pings in Sediment, with the same store also on RocksDB and Postgres for comparison (Phase 5). It turns pings into stop arrivals, headways and hourly wait figures, measured against the simulator's true arrivals (Phase 6, [evaluation](docs/EVALUATION.md)). Next: the REST API (Phase 7). See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 
@@ -40,12 +40,20 @@ mvn -q -pl rearview-server exec:java -Dexec.args="track --store data/pings --veh
 pace) and prints its throughput; `track` reads one bus's pings back. Replay the same recording with
 `--feed-number 2` to store a second feed beside the first.
 
+```bash
+mvn -q -pl rearview-server exec:java -Dexec.args="check-arrivals"
+```
+
+`check-arrivals` runs a simulated day through the whole pipeline and prints how well arrivals and waits match
+the truth.
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)
 - [Architecture and design](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Data, licences and the feed health report](docs/DATA.md)
+- [Evaluation: how accurate the arrivals and waits are](docs/EVALUATION.md)
 - [Development workflow](docs/WORKFLOW.md)
 
 ## Data
