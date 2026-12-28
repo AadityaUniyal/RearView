@@ -20,7 +20,9 @@ public enum KeySpace {
     /** A feed an admin added, by its id; only in the server's own range. */
     FEEDS(0x11),
     /** The server's own bookkeeping, such as the next feed number; only in the server's own range. */
-    SERVER_STATE(0x12);
+    SERVER_STATE(0x12),
+    /** A feed's key, sealed with the master key; only in the server's own range. */
+    FEED_KEYS(0x13);
 
     private final byte tag;
 

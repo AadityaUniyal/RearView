@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.rearview.api;
 
+import io.github.aadityauniyal.rearview.admin.FeedKeys;
 import io.github.aadityauniyal.rearview.admin.FeedRegistry;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,12 @@ public class ApiErrors {
     @ExceptionHandler(FeedRegistry.ConflictException.class)
     public ResponseEntity<Error> conflict(FeedRegistry.ConflictException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new Error(e.getMessage()));
+    }
+
+    /** A feed key sent to a server that has no master key to seal it with. */
+    @ExceptionHandler(FeedKeys.UnavailableException.class)
+    public ResponseEntity<Error> noMasterKey(FeedKeys.UnavailableException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new Error(e.getMessage()));
     }
 
     @ExceptionHandler(BadRequestException.class)

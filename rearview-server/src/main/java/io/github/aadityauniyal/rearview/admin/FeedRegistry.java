@@ -117,14 +117,14 @@ public final class FeedRegistry {
         checkSlugFree(slug, Optional.empty());
         checkKey(feed, key, Optional.empty());
         Feed active = feed.withStatus(FeedStatus.ACTIVE);
-        // Checked in full before a number is taken, so a refused feed uses none.
+        // Checked in full, and the key kept, before a number is taken, so a refused feed uses none.
         new FeedSettings(active, FIRST_NUMBER, slug, clock.instant(), clock.instant());
-        FeedSettings settings = new FeedSettings(active, store.takeNumber(), slug, clock.instant(), clock.instant());
         if (key.isPresent()) {
             keys.put(feed.id(), key.get());
         } else {
             keys.remove(feed.id());
         }
+        FeedSettings settings = new FeedSettings(active, store.takeNumber(), slug, clock.instant(), clock.instant());
         store.put(settings);
         byId.put(settings.id(), settings);
         startIfActive(settings);

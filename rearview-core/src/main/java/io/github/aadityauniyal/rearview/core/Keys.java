@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
  * admin accounts     0xFFFF, 0x10, name
  * feeds              0xFFFF, 0x11, feed id
  * server state       0xFFFF, 0x12, 0x01                        the next feed number
+ * feed keys          0xFFFF, 0x13, feed id                     sealed with the master key
  * </pre>
  *
  * The feed number 0xFFFF, {@link #SERVER}, is never given to a feed: its range holds the server's own records.
@@ -53,6 +54,11 @@ public final class Keys {
     /** The feed id in a feed settings key. */
     public static String readFeedSettings(byte[] key) {
         return serverId(key, KeySpace.FEEDS);
+    }
+
+    /** The key under which a feed's sealed key is kept, apart from its settings. */
+    public static byte[] feedKey(String feedId) {
+        return new Builder(SERVER, KeySpace.FEED_KEYS).id(feedId).bytes();
     }
 
     /** Where the next feed number is kept, so a removed feed's number, and its data, are never given to another. */

@@ -187,6 +187,17 @@ class FeedRegistryTest {
     }
 
     @Test
+    void withoutAMasterKeyAFeedThatNeedsAKeyIsRefusedAndTakesNoNumber() throws IOException {
+        registry.use(new MemoryFeedStore(FeedRegistry.FIRST_NUMBER), FeedKeys.WITHOUT_MASTER_KEY, runner);
+        FeedKeys.UnavailableException e = assertThrows(FeedKeys.UnavailableException.class,
+                () -> registry.add(keyed("delhi-buses", "https://example.org/vp.pb"), "delhi", Optional.of(KEY)));
+        assertTrue(e.getMessage().contains("REARVIEW_MASTER_KEY"), e.getMessage());
+        assertTrue(registry.all().isEmpty());
+        assertEquals(FeedRegistry.FIRST_NUMBER, registry.add(open("delhi-buses"), "delhi", Optional.empty())
+                .number());
+    }
+
+    @Test
     void settingsRefuseWhatAPageCouldNotShow() {
         Instant now = clock.instant();
         Feed longName = new Feed("delhi-buses", "D".repeat(FeedSettings.MAX_NAME + 1), "Delhi buses",

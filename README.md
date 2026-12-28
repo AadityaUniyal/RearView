@@ -94,8 +94,14 @@ curl -X POST localhost:8080/api/admin/feeds -H "Authorization: Bearer TOKEN" -H 
 curl localhost:8080/api/admin/feeds -H "Authorization: Bearer TOKEN"
 ```
 
-Until keys are stored encrypted (the next step on the roadmap), a feed's key is held only in memory: after a
-restart such a feed waits, as "needs a key", until it is edited with its key again.
+Feed keys are stored encrypted with a master key from the server's environment. Make one once, put the line it
+prints in `.env` (git-ignored) or the server's environment, and keep a copy somewhere safe: without it the stored
+keys cannot be read and have to be entered again. Without a master key the server runs, but feeds that need a key
+wait.
+
+```bash
+mvn -q -pl rearview-server exec:java -Dexec.args="new-master-key" >> .env
+```
 
 ## Docs
 

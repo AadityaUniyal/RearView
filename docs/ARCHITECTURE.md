@@ -237,6 +237,7 @@ retention, export and removing a feed each work on a single range, and two citie
 | Admin accounts | `0xFFFF, 0x10, name` | password hash | signing in |
 | Feeds | `0xFFFF, 0x11, feed id` | the feed's settings, its number and its city's short name, without its key | starting the feeds after a restart |
 | Server state | `0xFFFF, 0x12, 0x01` | the next feed number | adding a feed |
+| Feed keys | `0xFFFF, 0x13, feed id` | the feed's key, sealed with the master key | polling a feed that needs a key |
 
 The id `0xFFFF` is never given to a feed: its range holds the server's own records, such as admin accounts and
 the feeds admins added. Feed numbers start at 2 (1 is the simulated city's) and are never given out twice, so a
@@ -379,9 +380,16 @@ measure is null rather than zero.
 - **Failed sign-ins:** after five in a row for one name it is locked for a minute, doubling with each further
   failure up to 15 minutes (429 with `Retry-After`). Names without accounts are locked the same way. The server
   must sit behind HTTPS, as passwords and tokens cross the network.
-- **Keys** are encrypted in storage with a master key that comes from the server's environment and is never
-  stored with the data. The API never returns a key; the admin page shows only whether one is set. Keys never
-  appear in logs, errors or recordings.
+- **Keys** are encrypted in storage with a master key that comes from the server's environment
+  (`REARVIEW_MASTER_KEY`, or a git-ignored `.env` file beside the server; `new-master-key` makes one) and is never
+  stored with the data, so a copy of the store alone gives away no key. Each key is sealed with AES-256-GCM and a
+  fresh random nonce, with the feed's id bound in, so a sealed key moved to another feed does not open; each also
+  carries a fingerprint of the master key, so a server started with the wrong one refuses to start and says so
+  rather than reporting damage. Without a master key the server still runs, and feeds that need a key wait. Keys
+  are kept apart from the feeds' settings: the API never returns a key, and shows only whether one is set; feed
+  fetch errors are worded with the URL that has no key, and the poller never follows a redirect, which could
+  carry a key to another host. A key is held in memory as long as its feed is polled. Changing the master key
+  means entering every feed's key again.
 - **Licences differ per feed.** RearView shows a city only once its feed's licence notes are filled in, and each
   city's pages carry the credit its publisher asks for.
 

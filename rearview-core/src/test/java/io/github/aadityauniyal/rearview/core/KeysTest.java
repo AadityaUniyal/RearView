@@ -109,6 +109,8 @@ class KeysTest {
         assertEquals(KeySpace.SERVER_STATE, Keys.spaceOf(Keys.nextFeedNumber()));
         assertEquals(Keys.SERVER, Keys.feedOf(Keys.nextFeedNumber()));
         assertTrue(Bytes.compare(Keys.admin("zzz"), feed) < 0, "after the admin accounts");
+        assertEquals(KeySpace.FEED_KEYS, Keys.spaceOf(Keys.feedKey("delhi-buses")));
+        assertTrue(Bytes.compare(Keys.nextFeedNumber(), Keys.feedKey("delhi-buses")) < 0, "after the settings");
         assertThrows(IllegalArgumentException.class, () -> Keys.readFeedSettings(Keys.admin("asha")));
     }
 

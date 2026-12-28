@@ -330,4 +330,105 @@ class MainTest {
             publisher.stop(0);
         }
     }
+
+    @Test
+    void aFeedKeyIsKeptSealedAcrossARestartAndNeverShown() throws Exception {
+        String feedKey = "feed-key-" + Long.toHexString(System.nanoTime());
+        String master = io.github.aadityauniyal.rearview.admin.MasterKey.generate();
+        Map<String, String> environment = Map.of(io.github.aadityauniyal.rearview.admin.MasterKey.VARIABLE, master);
+        com.sun.net.httpserver.HttpServer publisher = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        publisher.createContext("/gtfs.zip", exchange -> {
+            byte[] zip = LiveFeedRunnerTest.timetableZip();
+            exchange.sendResponseHeaders(200, zip.length);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(zip);
+            }
+        });
+        publisher.createContext("/vp.pb", exchange -> {
+            boolean keyed = ("key=" + feedKey).equals(exchange.getRequestURI().getRawQuery());
+            byte[] positions = keyed ? LiveFeedRunnerTest.positions(java.time.Instant.now()) : new byte[0];
+            exchange.sendResponseHeaders(keyed ? 200 : 403, positions.length == 0 ? -1 : positions.length);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(positions);
+            }
+        });
+        publisher.start();
+        String base = "http://127.0.0.1:" + publisher.getAddress().getPort();
+        String feed = "{\"id\":\"delhi-buses\",\"slug\":\"delhi\",\"city\":\"Delhi\",\"agency\":\"Delhi buses\","
+                + "\"staticGtfsUrl\":\"" + base + "/gtfs.zip\",\"liveUrl\":\"" + base + "/vp.pb\","
+                + "\"keyPlacement\":\"QUERY_PARAMETER\",\"keyName\":\"key\",\"key\":\"" + feedKey + "\","
+                + "\"pollIntervalSeconds\":10,\"licenceNote\":\"test data\"}";
+        Path store = dir.resolve("store");
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(said, true, StandardCharsets.UTF_8);
+        String[] serve = {"serve", "--port", "0", "--store", store.toString()};
+        try {
+            Main.Started first = Main.start(serve, err, Optional.of(answering("asha", "correct horse battery",
+                    "correct horse battery")), environment);
+            assertEquals(0, first.code(), said.toString(StandardCharsets.UTF_8));
+            try {
+                int port = port(first);
+                HttpResponse<String> added = http("POST", port, "/api/admin/feeds", signIn(port), feed);
+                assertEquals(201, added.statusCode(), added.body());
+                assertFalse(added.body().contains(feedKey));
+                waitFor("buses fetched with the key", () -> http("GET", port, "/api/cities/delhi/live", null, null)
+                        .body().contains("DL1PC0001"));
+            } finally {
+                first.context().orElseThrow().close();
+            }
+            assertFalse(io.github.aadityauniyal.rearview.admin.SealedFeedKeysTest.anyFileHolds(store,
+                    feedKey.getBytes(StandardCharsets.UTF_8)), "the key is in no file of the store in the clear");
+
+            Main.Started second = Main.start(serve, err, Optional.of(answering()), environment);
+            assertEquals(0, second.code(), said.toString(StandardCharsets.UTF_8));
+            try {
+                int port = port(second);
+                waitFor("buses fetched with the unsealed key", () -> http("GET", port, "/api/cities/delhi/live", null,
+                        null).body().contains("DL1PC0001"));
+            } finally {
+                second.context().orElseThrow().close();
+            }
+
+            Main.Started without = Main.start(serve, err, Optional.of(answering()), Map.of());
+            assertEquals(0, without.code(), said.toString(StandardCharsets.UTF_8));
+            try {
+                int port = port(without);
+                assertTrue(said.toString(StandardCharsets.UTF_8).contains("No REARVIEW_MASTER_KEY is set"));
+                String token = signIn(port);
+                assertTrue(http("GET", port, "/api/admin/feeds/delhi-buses", token, null).body()
+                        .contains("\"state\":\"needs a key\""));
+                HttpResponse<String> refused = http("POST", port, "/api/admin/feeds", token,
+                        feed.replace("delhi-buses", "noida-buses").replace("\"delhi\"", "\"noida\""));
+                assertEquals(503, refused.statusCode(), refused.body());
+            } finally {
+                without.context().orElseThrow().close();
+            }
+
+            Main.Started wrong = Main.start(serve, err, Optional.of(answering()), Map.of(
+                    io.github.aadityauniyal.rearview.admin.MasterKey.VARIABLE,
+                    io.github.aadityauniyal.rearview.admin.MasterKey.generate()));
+            assertEquals(1, wrong.code(), "a store is not served with the wrong master key");
+            assertTrue(said.toString(StandardCharsets.UTF_8).contains("sealed with another master key"));
+        } finally {
+            publisher.stop(0);
+        }
+        String log = said.toString(StandardCharsets.UTF_8);
+        assertFalse(log.contains(feedKey), "the feed key is never logged");
+        assertFalse(log.contains(master), "the master key is never logged");
+    }
+
+    @Test
+    void makesAMasterKeyAndRefusesABadOne() {
+        Run made = run("new-master-key");
+        assertEquals(0, made.code());
+        assertTrue(made.out().matches("REARVIEW_MASTER_KEY=[A-Za-z0-9+/]{43}=\\R"), made.out());
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main.Started bad = Main.start(new String[] {"serve", "--port", "0"},
+                new PrintStream(err, true, StandardCharsets.UTF_8), Optional.empty(),
+                Map.of("REARVIEW_MASTER_KEY", "too-short"));
+        assertEquals(2, bad.code());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("REARVIEW_MASTER_KEY must be 32 random bytes"));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("too-short"));
+    }
 }

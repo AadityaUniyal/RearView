@@ -1,11 +1,13 @@
 package io.github.aadityauniyal.rearview;
 
 import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.FeedKeys;
 import io.github.aadityauniyal.rearview.admin.FeedRegistry;
 import io.github.aadityauniyal.rearview.admin.FirstAdmin;
-import io.github.aadityauniyal.rearview.admin.MemoryFeedKeys;
+import io.github.aadityauniyal.rearview.admin.MasterKey;
 import io.github.aadityauniyal.rearview.admin.PasswordHasher;
 import io.github.aadityauniyal.rearview.admin.Prompt;
+import io.github.aadityauniyal.rearview.admin.SealedFeedKeys;
 import io.github.aadityauniyal.rearview.admin.SedimentAccountStore;
 import io.github.aadityauniyal.rearview.admin.SedimentFeedStore;
 import io.github.aadityauniyal.rearview.admin.SignInThrottle;
@@ -131,17 +133,34 @@ public final class Main {
     }
 
     static Started start(String[] args, PrintStream err) {
-        return start(args, err, Prompt.console());
+        Map<String, String> environment;
+        try {
+            environment = DotEnv.withFile(System.getenv(), Path.of(".env"));
+        } catch (IOException | IllegalArgumentException e) {
+            err.println("cannot read .env: " + e.getMessage());
+            return new Started(2, Optional.empty());
+        }
+        return start(args, err, Prompt.console(), environment);
     }
 
-    /** As {@link #start(String[], PrintStream)}, asking any first-start questions through {@code prompt}. */
+    /** As {@link #start(String[], PrintStream)}, with no environment, asking questions through {@code prompt}. */
     static Started start(String[] args, PrintStream err, Optional<Prompt> prompt) {
+        return start(args, err, prompt, Map.of());
+    }
+
+    /**
+     * As {@link #start(String[], PrintStream)}, asking any first-start questions through {@code prompt} and taking
+     * the master key from {@code environment}.
+     */
+    static Started start(String[] args, PrintStream err, Optional<Prompt> prompt, Map<String, String> environment) {
         int port;
         Optional<Path> store;
         Optional<StaticGtfs> simulated;
         int days;
         long seed;
+        Optional<MasterKey> master;
         try {
+            master = MasterKey.from(environment);
             Map<String, String> options = options(args);
             for (String name : options.keySet()) {
                 if (!Set.of("port", "store", "simulated", "seed", "days").contains(name)) {
@@ -212,7 +231,15 @@ public final class Main {
                         new SedimentReliabilityStore(engine), Clock.systemUTC(), LiveFeedRunner.http(), FEED_THREADS,
                         LiveFeedRunner.TIMETABLE_RETRY);
                 shutdown.add(runner::close);
-                feeds.use(new SedimentFeedStore(engine, FeedRegistry.FIRST_NUMBER), new MemoryFeedKeys(), runner);
+                FeedKeys keys;
+                if (master.isPresent()) {
+                    keys = new SealedFeedKeys(engine, master.get());
+                } else {
+                    keys = FeedKeys.WITHOUT_MASTER_KEY;
+                    err.println("No " + MasterKey.VARIABLE + " is set, so feed keys cannot be kept and feeds that need "
+                            + "one will wait. Make one with new-master-key and put it in the environment or .env.");
+                }
+                feeds.use(new SedimentFeedStore(engine, FeedRegistry.FIRST_NUMBER), keys, runner);
                 err.println("serving " + feeds.all().size() + " feed(s) added by admins");
             }
             firstAdmin(accounts, prompt, store, err);
@@ -359,6 +386,11 @@ public final class Main {
                 case "create-admin" -> {
                     return createAdmin(options, Prompt.console(), err);
                 }
+                case "new-master-key" -> {
+                    out.println(MasterKey.VARIABLE + "=" + MasterKey.generate());
+                    err.println("Put this line in the server's environment or its .env file, and keep a copy "
+                            + "somewhere safe: without it the stored feed keys cannot be read.");
+                }
                 default -> {
                     err.println("unknown command: " + args[0]);
                     err.println(usage());
@@ -379,6 +411,7 @@ public final class Main {
     private static String usage() {
         return "usage: serve [--port N] [--store DIR] [--simulated] [--seed N] [--days N]\n"
                 + "       create-admin --store DIR [--name NAME]\n"
+                + "       new-master-key\n"
                 + "       simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"
