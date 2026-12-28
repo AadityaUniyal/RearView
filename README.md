@@ -103,6 +103,22 @@ wait.
 mvn -q -pl rearview-server exec:java -Dexec.args="new-master-key" >> .env
 ```
 
+### Web app
+
+The web app in `web/` is a Next.js site that talks to the server through its own `/api` path, so the browser
+never needs the server's address. With the server running, in another terminal (Node 22 or later):
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+It opens on `localhost:3000` and expects the server on `localhost:8080`; set `REARVIEW_API_URL` to point it
+elsewhere (see `web/.env.example`). `npm test` runs its unit tests and `npm run build` checks types and builds it.
+The map uses [OpenFreeMap](https://openfreemap.org/)'s public Liberty style, which needs no account or key; it
+promises no uptime, so `NEXT_PUBLIC_MAP_STYLE_URL` swaps in another style at build time.
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)

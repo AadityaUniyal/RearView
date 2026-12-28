@@ -406,7 +406,16 @@ measure is null rather than zero.
 
 ### Web
 
-Next.js and MapLibre GL, with a map tile provider whose usage policy allows this traffic.
+Next.js and MapLibre GL. The base map is OpenFreeMap's public Liberty style: no account, no key and no stated
+request limit, with the attribution it requires shown by MapLibre from the style. It has no uptime promise, so the
+style is a build setting (`NEXT_PUBLIC_MAP_STYLE_URL`) and can move to another provider or a self-hosted copy.
+
+The browser only ever calls the web app's own `/api/...`. A route handler passes those requests to the server
+named by `REARVIEW_API_URL`, read at run time, so there is no CORS to configure and the server need not be public.
+It forwards only `Accept`, `Authorization` and `Content-Type`, passes back only the status, body and the headers
+the pages use, never steps outside `/api`, rewrites a `Location` that points at the server into a path, and
+answers 502 without naming the server when it cannot be reached. MapLibre's Web Worker is copied into `public/`
+before each build, because bundlers move MapLibre's module away from the worker file it expects beside it.
 
 - **Route and stop:** a weekday × hour heatmap of typical and worst-case wait at the chosen stop.
 - **Replay:** a time slider that plays back the buses on a route.

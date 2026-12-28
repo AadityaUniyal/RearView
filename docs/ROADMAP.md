@@ -138,7 +138,7 @@ has feeds for.
 
 ## Phase 8: Web app
 
-- [ ] Next.js app with the MapLibre map
+- [x] Next.js app with the MapLibre map
 - [ ] City picker
 - [ ] Route and stop picker
 - [ ] Reliability heatmap

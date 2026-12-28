@@ -1,0 +1,82 @@
+:root {
+  --ink: #14213d;
+  --ink-soft: #3d4a66;
+  --paper: #f7f6f2;
+  --card: #ffffff;
+  --line: #dcdad2;
+  --accent: #e07a1f;
+  --header-height: 52px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+.top {
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 20px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.brand::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+
+.tagline {
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+.page {
+  height: calc(100% - var(--header-height));
+}
+
+.map-page {
+  position: relative;
+  height: 100%;
+}
+
+/* Sized, not positioned: MapLibre's stylesheet makes its container position: relative. */
+.map {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 560px) {
+  .tagline {
+    display: none;
+  }
+}

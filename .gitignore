@@ -30,3 +30,6 @@ recordings/
 # Frontend
 node_modules/
 .next/
+
+# Local tool settings
+.claude/
