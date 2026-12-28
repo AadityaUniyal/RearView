@@ -100,7 +100,7 @@ has feeds for.
 - [x] `PingStore` interface
 - [x] `SedimentPingStore`
 - [x] Ingest: one atomic batch per snapshot, unchanged pings skipped
-- [ ] Retention per feed through a `CompactionFilter`
+- [x] Retention per feed through a `CompactionFilter`
 - [ ] Replay recorded or simulated snapshots into the store at a chosen speed
 - [ ] `RocksDbPingStore` and `PostgresPingStore`, with the same tests
 
