@@ -6,9 +6,9 @@ including the ones that go against the idea.
 
 ## The problem
 
-Delhi publishes the live position of its buses as a GTFS-Realtime feed through the
-[Open Transit Data portal](https://otd.delhi.gov.in/documentation). A live feed only answers *"where is the bus
-now?"*. Each poll replaces the last one, so the history needed to answer *"how reliable is this bus, usually?"*
+Some Indian cities publish the live position of their buses as a GTFS-Realtime feed; Delhi does through the
+[Delhi Transport Stack](https://delhi.transportstack.in/) portal (formerly Open Transit Data). RearView takes any
+such feed, added by an admin. A live feed only answers *"where is the bus now?"*. Each poll replaces the last one, so the history needed to answer *"how reliable is this bus, usually?"*
 is thrown away unless someone keeps it.
 
 RearView keeps it, and turns it into answers about reliability.

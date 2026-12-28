@@ -4,8 +4,8 @@ RearView is two things that are built and tested separately:
 
 - **Sediment**: an LSM-tree key-value storage engine, written from scratch in Java with no dependencies outside
   the JDK. It knows nothing about buses.
-- **RearView**: an application that records Delhi's live bus feed into Sediment and turns the history into
-  reliability answers for commuters.
+- **RearView**: an application that records the live bus feeds of the cities an admin adds into Sediment and
+  turns the history into reliability answers for commuters.
 
 The application reaches the engine only through a small interface, so the same workload can run on RocksDB or
 Postgres for an honest comparison.
@@ -13,11 +13,11 @@ Postgres for an honest comparison.
 ## System overview
 
 ```text
-Delhi Open Transit Data (GTFS-Realtime, protobuf)        Delhi static GTFS (routes, stops, schedule)
-        │ poll every N seconds                                     │ loaded at start, refreshed daily
+Each city's GTFS-Realtime feed (protobuf)               Each city's static GTFS (routes, stops, schedule)
+        │ one poller per feed, at its own interval                 │ loaded when added, refreshed daily
         ▼                                                          ▼
 ┌───────────────────────────── rearview-server (Spring Boot) ─────────────────────────────┐
-│  Poller ──► Recorder (raw snapshots to disk, for replay)                                │
+│  Feeds (added by an admin) ─► Poller ──► Recorder (raw snapshots to disk, for replay)   │
 │     │                                                                                   │
 │     ▼                                                                                   │
 │  Ingest: parse ─► skip unchanged pings ─► encode keys ─► one atomic batch per snapshot  │
@@ -222,21 +222,28 @@ These feed the "Under the hood" page, so a visitor can watch the engine work.
 ### Data model and keys
 
 All numbers in keys are big-endian, so byte order equals numeric order and a time range is one contiguous scan.
+Every key starts with the feed's id, a `u16` given out when the admin adds the feed. Ids, not names, keep keys
+short, and a renamed feed keeps its data. With the feed first, one feed's data is one contiguous key range, so
+retention, export and removing a feed each work on a single range, and two cities never share a key.
 
 | Key space | Key | Value | Answers |
 | --- | --- | --- | --- |
-| Pings by vehicle | `0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
-| Pings by route | `0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
-| Stop arrivals | `0x03, routeId, stopId, arrivalTime u64, vehicleId` | arrival details | headways at a stop |
-| Hourly summaries | `0x04, routeId, stopId, hourStart u64` | summary | the commuter view |
+| Pings by vehicle | `feedId u16, 0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
+| Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
+| Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | arrival details | headways at a stop |
+| Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64` | summary | the commuter view |
 
 A ping is stored with a version byte first, then latitude and longitude as `int32` microdegrees, bearing, speed,
 route and trip ids, and the time it was received.
 
 ### Ingest
 
-- **Polling:** the feed is fetched at the interval the portal allows. Each raw snapshot can also be saved to disk
-  by the Recorder, so benchmarks replay real traffic.
+- **Polling:** each feed has its own poller, interval, timeout and request limit, set to what its publisher
+  allows. A failing feed backs off on its own and never slows the others. Each raw snapshot can also be saved to
+  disk by the Recorder, so benchmarks replay real traffic.
+- **Simulator:** a built-in source generates GTFS-Realtime snapshots from a static GTFS, with seeded gaps,
+  duplicates, missing trip ids and clock skew. It also records the true arrival times it used, so arrival
+  detection is measured against known answers. Development and tests need no real feed or key.
 - **Duplicates:** the key includes the vehicle and its own timestamp, so writing the same ping twice writes the
   same key and value: the write is idempotent. A small in-memory map of each vehicle's last timestamp skips
   unchanged pings before they reach the engine.
@@ -254,7 +261,7 @@ route and trip ids, and the time it was received.
 - **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`. It grows
   when buses bunch, even if the number of buses stays the same.
 - **Excess wait:** `AWT − scheduled wait`, where the static schedule allows it. If schedule matching turns out to
-  be unreliable for Delhi's data, RearView reports the headway figures only and says so.
+  be unreliable for a feed, RearView reports the headway figures only and says so.
 - **Late data and watermark:** an hour's summary is finalised 15 minutes after the hour ends. A ping that arrives
   after that is still stored, counted as late, and marks that hour for recomputation.
 
@@ -262,13 +269,31 @@ route and trip ids, and the time it was received.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/routes` | routes with enough history to report on |
-| `GET /api/routes/{id}/stops` | stops on a route |
-| `GET /api/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and hour |
-| `GET /api/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
-| `GET /api/live` | latest positions, as context only |
+| `GET /api/cities` | cities with an active feed |
+| `GET /api/cities/{city}/routes` | routes with enough history to report on |
+| `GET /api/cities/{city}/routes/{id}/stops` | stops on a route |
+| `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and hour |
+| `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
+| `GET /api/cities/{city}/live` | latest positions, as context only |
 | `GET /api/engine/stats` | Sediment metrics |
-| `GET /api/health` | ingest lag, last successful poll, disk use |
+| `GET /api/health` | ingest lag per feed, last successful poll, disk use |
+| `/api/admin/feeds` (signed-in admin only) | add, edit, test, pause and remove feeds; feed health reports |
+
+### Feeds and the admin
+
+- **A feed** is: city, agency, static GTFS URL, live feed URL, how the key is sent (query parameter or header,
+  and its name), the key, poll interval, retention, licence notes and the credit line its publisher asks for.
+- **Adding a feed** is done by a signed-in admin on the web app. Before a feed is saved, the server fetches it
+  once and shows what it found. While it runs, the feed health report (vehicles per snapshot, seconds between
+  pings, share with trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be
+  trusted.
+- **Admin accounts:** the first admin is created at first start from the server console. Passwords are stored
+  with a slow hash, sessions expire, and repeated failed sign-ins are slowed down.
+- **Keys** are encrypted in storage with a master key that comes from the server's environment and is never
+  stored with the data. The API never returns a key; the admin page shows only whether one is set. Keys never
+  appear in logs, errors or recordings.
+- **Licences differ per feed.** RearView shows a city only once its feed's licence notes are filled in, and each
+  city's pages carry the credit its publisher asks for.
 
 ### Web
 
@@ -316,9 +341,11 @@ hardware used. Where RocksDB is faster, the report says so and explains why.
 | Comparison | Same interface, three backends | Comparing published numbers | Same hardware, same workload, same code path |
 | Crash testing | Simulated storage with seeds | Killing processes | Thousands of reproducible crashes per minute |
 
-## Open questions (answered in Phase 1)
+## Open questions (answered per feed by its health report and licence)
 
 1. How many vehicles does the feed report, how often, and how many pings have a trip id?
 2. Does the feed include trip updates, or only vehicle positions?
 3. How current is the static schedule, and does it match the trip ids in the live feed?
-4. What do the portal's terms allow for storing the feed and publishing figures derived from it?
+4. What do the publisher's terms allow for storing the feed and publishing figures derived from it?
+5. Which Indian cities publish a GTFS-Realtime feed at all? RearView's reach is set by this answer, which is
+   checked for each city rather than assumed.

@@ -41,10 +41,12 @@ git config user.email
 
 ## Secrets and data
 
-- The Open Transit Data API key is read from the `REARVIEW_OTD_API_KEY` environment variable or a local `.env`
-  file. Both are ignored by git. Never put the key in code, tests, logs or commit messages.
+- Feed keys are entered by an admin on the web app and stored encrypted. The master key that encrypts them is
+  read from the `REARVIEW_MASTER_KEY` environment variable or a local `.env` file, which git ignores. Never put a
+  feed key or the master key in code, tests, logs, recordings or commit messages. Development and tests use the
+  feed simulator, which needs no key.
 - Recorded feed snapshots and local databases live under `recordings/` and `data/`, which are ignored by git.
-  What can be published depends on the portal's terms, recorded in `docs/DATA.md` in Phase 1.
+  What can be published depends on each feed's licence, recorded with the feed and summarised in `docs/DATA.md`.
 
 ## Tests
 

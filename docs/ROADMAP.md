@@ -3,8 +3,10 @@
 Each checkbox is one small step and one commit. A step is done when its tests pass locally and in CI; then it is
 committed and pushed to `main` (see [WORKFLOW.md](WORKFLOW.md)). Every phase ends with something that runs.
 
-Phase 1 needs an Open Transit Data API key, which only the project owner can register for. Sediment
-(Phases 2–4) does not depend on the feed, so it goes ahead while the key is pending.
+RearView works with any city's GTFS and GTFS-Realtime feeds. An admin adds each feed, with its key and licence,
+through the web app, so building RearView needs no key: a simulator generates feeds, faults included, from a
+static GTFS. Real feeds are added when RearView is deployed (Phase 10), and RearView claims only the cities it
+has feeds for.
 
 ## Phase 0: Foundations
 
@@ -19,18 +21,20 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 
 **Ends with:** a green CI badge on an empty but real engine module.
 
-## Phase 1: Data reconnaissance
+## Phase 1: Feeds
 
-- [ ] Register for the API key; read and record the portal's terms in `docs/DATA.md`
-- [ ] `rearview-server` module with a poller that fetches the feed and logs its size and timestamp
-- [ ] Recorder: save each raw snapshot to `recordings/` (compressed, git-ignored)
-- [ ] Parse snapshots with the GTFS-Realtime bindings
-- [ ] Feed report: vehicles per snapshot, seconds between a vehicle's pings, share with trip ids, duplicates
-- [ ] Load the static GTFS and check how many live trip ids it matches
-- [ ] Record at least 3 weekdays and write the findings into `docs/DATA.md`, answering the open questions in
-      [ARCHITECTURE.md](ARCHITECTURE.md)
+- [ ] `rearview-server` module with a `Feed` record: id, city, agency, static GTFS URL, live feed URL, how the
+      key is sent, licence note, status
+- [ ] Parse GTFS-Realtime vehicle positions with the official bindings
+- [ ] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
+      missing trip ids and clock skew, and the true arrival times it used
+- [ ] Poller per feed, with its own interval, timeout, backoff and request limit
+- [ ] Recorder: save each raw snapshot to `recordings/<feed>/` (compressed, git-ignored)
+- [ ] Feed health report: vehicles per snapshot, seconds between a vehicle's pings, share with trip ids,
+      duplicates, and how many live trip ids the static GTFS matches
+- [ ] `docs/DATA.md`: what a feed must provide, and how each feed's licence is recorded
 
-**Ends with:** real numbers for feed rate and quality, which set the targets in [USERS.md](USERS.md).
+**Ends with:** a pipeline that polls, records and grades any GTFS-Realtime feed, tested on simulated feeds.
 
 ## Phase 2: Sediment, part 1 (write-ahead log and memtable)
 
@@ -91,15 +95,15 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 ## Phase 5: Ingest into storage
 
 - [ ] `rearview-core` module: `Ping` and its binary encoding
-- [ ] Key encoding for the four key spaces, with ordering tests
+- [ ] Key encoding for the four key spaces, each starting with the feed id, with ordering tests
 - [ ] `PingStore` interface
 - [ ] `SedimentPingStore`
 - [ ] Ingest: one atomic batch per snapshot, unchanged pings skipped
-- [ ] Retention through a `CompactionFilter`
-- [ ] Replay recorded snapshots into the store at a chosen speed
+- [ ] Retention per feed through a `CompactionFilter`
+- [ ] Replay recorded or simulated snapshots into the store at a chosen speed
 - [ ] `RocksDbPingStore` and `PostgresPingStore`, with the same tests
 
-**Ends with:** the live feed stored continuously in Sediment.
+**Ends with:** several simulated feeds stored continuously in Sediment, side by side.
 
 ## Phase 6: Reliability
 
@@ -109,9 +113,9 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [ ] Average and excess wait
 - [ ] Hourly summaries with a watermark
 - [ ] Late pings mark their hour for recomputation
-- [ ] Check arrivals by hand against a replayed trip for 3 routes
+- [ ] Check detected arrivals against the simulator's true arrival times
 
-**Ends with:** wait figures for real routes, checked by hand.
+**Ends with:** wait figures whose error against known arrivals is measured.
 
 ## Phase 7: REST API
 
@@ -121,17 +125,23 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 - [ ] Vehicle track endpoint
 - [ ] Live endpoint
 - [ ] Engine stats endpoint
-- [ ] API tests
+- [ ] Every public endpoint scoped to a city
+- [ ] Admin sign-in: the first admin is created at first start, passwords use a slow hash, sessions expire
+- [ ] Feed admin API: add, edit, test, pause and remove a feed, with validation
+- [ ] Feed keys encrypted at rest with a master key from the environment, never returned by the API or logged
+- [ ] API tests, including that every admin endpoint refuses a request without a session
 
 ## Phase 8: Web app
 
 - [ ] Next.js app with the MapLibre map
+- [ ] City picker
 - [ ] Route and stop picker
 - [ ] Reliability heatmap
 - [ ] Replay page
 - [ ] Live context layer
 - [ ] Under the hood page
-- [ ] Footer credits Delhi Open Transit Data and states that RearView is unofficial
+- [ ] Admin pages: feed list, add and edit form with a connection test, feed health report
+- [ ] Each city's pages credit its feed's publisher as the licence asks, and state that RearView is unofficial
 
 ## Phase 9: Benchmarks and evaluation
 
@@ -144,8 +154,11 @@ Phase 1 needs an Open Transit Data API key, which only the project owner can reg
 ## Phase 10: Deploy and validate with users
 
 - [ ] Container image and volume layout
+- [ ] Security review of the admin sign-in and key storage
 - [ ] Deploy the server and web app
-- [ ] Monitoring of ingest lag and disk use
+- [ ] Monitoring of ingest lag per feed and disk use
+- [ ] Add the first real feed through the admin pages and record its health report in `docs/DATA.md`
+- [ ] Check arrivals by hand against a replayed trip for 3 routes of that feed
 - [ ] Interviews from [USERS.md](USERS.md), with results recorded there
 - [ ] Changes from the interviews
 
