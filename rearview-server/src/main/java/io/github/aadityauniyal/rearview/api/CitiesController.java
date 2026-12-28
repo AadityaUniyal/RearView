@@ -12,8 +12,9 @@ public class CitiesController {
      * @param slug     the city's part of every other URL
      * @param timezone the zone its hours are counted in; UTC where its timetable names none
      * @param routes   routes in its current timetable
+     * @param bounds   the area its buses' stops cover, for a map; null when its timetable places none
      */
-    public record CityView(String slug, String name, String timezone, int routes) {
+    public record CityView(String slug, String name, String timezone, int routes, TimetableIndex.Bounds bounds) {
     }
 
     public record CitiesView(List<CityView> cities) {
@@ -32,7 +33,8 @@ public class CitiesController {
     public CitiesView cities() {
         List<CityView> views = cities.all().stream().map(city -> {
             TimetableIndex index = timetables.index(city);
-            return new CityView(city.slug(), city.name(), index.zone().getId(), index.routes().size());
+            return new CityView(city.slug(), city.name(), index.zone().getId(), index.routes().size(),
+                    index.bounds().orElse(null));
         }).toList();
         return new CitiesView(views);
     }

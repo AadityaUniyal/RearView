@@ -2,6 +2,7 @@ package io.github.aadityauniyal.rearview.api;
 
 import io.github.aadityauniyal.rearview.gtfs.Route;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import io.github.aadityauniyal.rearview.gtfs.Stop;
 import io.github.aadityauniyal.rearview.gtfs.StopTime;
 import io.github.aadityauniyal.rearview.gtfs.Trip;
 import java.time.ZoneId;
@@ -11,6 +12,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -31,10 +33,15 @@ public final class TimetableIndex {
     public record Direction(int directionId, String headsign, List<String> stopIds) {
     }
 
+    /** The corners of an area, in degrees. */
+    public record Bounds(double west, double south, double east, double north) {
+    }
+
     private final StaticGtfs gtfs;
     private final List<Route> routes;
     private final Map<String, List<Direction>> directions = new HashMap<>();
     private final Map<String, Set<String>> stopsOnRoute = new HashMap<>();
+    private final Optional<Bounds> bounds;
 
     public TimetableIndex(StaticGtfs gtfs) {
         this.gtfs = gtfs;
@@ -66,6 +73,32 @@ public final class TimetableIndex {
             });
             directions.put(routeId, List.copyOf(list));
         });
+        this.bounds = boundsOf(stopsOnRoute.values().stream().flatMap(Set::stream).distinct()
+                .map(gtfs.stops()::get).filter(Objects::nonNull).toList());
+    }
+
+    /**
+     * The smallest area holding every stop a trip calls at, so a map can show the city. Stops no trip uses are
+     * left out, and so are places that cannot be real: off the globe, or exactly 0, 0, where a missing position
+     * often ends up.
+     */
+    static Optional<Bounds> boundsOf(List<Stop> stops) {
+        double west = Double.POSITIVE_INFINITY;
+        double south = Double.POSITIVE_INFINITY;
+        double east = Double.NEGATIVE_INFINITY;
+        double north = Double.NEGATIVE_INFINITY;
+        for (Stop stop : stops) {
+            double lat = stop.latitude();
+            double lon = stop.longitude();
+            if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) || (lat == 0 && lon == 0)) {
+                continue;
+            }
+            west = Math.min(west, lon);
+            south = Math.min(south, lat);
+            east = Math.max(east, lon);
+            north = Math.max(north, lat);
+        }
+        return west <= east ? Optional.of(new Bounds(west, south, east, north)) : Optional.empty();
     }
 
     public StaticGtfs gtfs() {
@@ -75,6 +108,11 @@ public final class TimetableIndex {
     /** The zone the city's hours are counted in: its timetable's, or UTC where the timetable names none. */
     public ZoneId zone() {
         return gtfs.timezone().orElse(UTC);
+    }
+
+    /** The area the city's buses serve; empty when its timetable places none of the stops its trips use. */
+    public Optional<Bounds> bounds() {
+        return bounds;
     }
 
     /** Every route, by its name as people read it, with numbers in number order: 2 before 10. */

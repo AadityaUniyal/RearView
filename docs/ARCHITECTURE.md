@@ -307,7 +307,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/cities` | the cities served, by short name, with each one's time zone and number of routes |
+| `GET /api/cities` | the cities served, by short name, with each one's time zone, number of routes and the area its buses' stops cover |
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
@@ -417,6 +417,10 @@ the pages use, never steps outside `/api`, rewrites a `Location` that points at 
 answers 502 without naming the server when it cannot be reached. MapLibre's Web Worker is copied into `public/`
 before each build, because bundlers move MapLibre's module away from the worker file it expects beside it.
 
+- **Cities:** the home page lists every city served, with a filter box, and shows each as a point on a map of
+  India; choosing one fits the map to the area its stops cover. That area comes from the stops trips actually call
+  at, leaving out stops no trip uses and positions that cannot be real (0, 0 or off the globe), so one stray depot
+  or a missing position does not zoom the map out to half the country.
 - **Route and stop:** a weekday × hour heatmap of typical and worst-case wait at the chosen stop.
 - **Replay:** a time slider that plays back the buses on a route.
 - **Live:** current positions, shown only as context.

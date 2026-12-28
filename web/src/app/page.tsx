@@ -1,9 +1,5 @@
-import MapView from "../components/MapView";
+import CityPicker from "../components/CityPicker";
 
 export default function Home() {
-  return (
-    <div className="map-page">
-      <MapView label="Map of India" />
-    </div>
-  );
+  return <CityPicker />;
 }

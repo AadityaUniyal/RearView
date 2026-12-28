@@ -130,6 +130,11 @@ class CityIsolationTest {
         assertEquals("Delhi", delhi.get("name").asString());
         assertEquals("Asia/Kolkata", delhi.get("timezone").asString());
         assertEquals(4, delhi.get("routes").asInt());
+        JsonNode bounds = delhi.get("bounds");
+        assertEquals(77.2, bounds.get("west").asDouble(), 1e-9);
+        assertEquals(28.601, bounds.get("south").asDouble(), 1e-9);
+        assertEquals(77.2, bounds.get("east").asDouble(), 1e-9);
+        assertEquals(28.603, bounds.get("north").asDouble(), 1e-9);
         JsonNode mumbai = list.get(slugs.indexOf("mumbai"));
         assertEquals("UTC", mumbai.get("timezone").asString(), "a timetable that names no zone counts in UTC");
         assertEquals(1, mumbai.get("routes").asInt());

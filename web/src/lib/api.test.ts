@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { ApiError, cities, errorMessage, getJson, segment } from "./api";
+
+function answering(status: number, body: unknown): typeof fetch {
+  return (async () => new Response(body === undefined ? "not json" : JSON.stringify(body), { status })) as typeof fetch;
+}
+
+describe("errorMessage", () => {
+  it("uses the server's own words", () => {
+    expect(errorMessage(404, { error: "no such route" })).toBe("no such route");
+  });
+
+  it("says something plain when the server gave nothing", () => {
+    expect(errorMessage(502, null)).toBe("the RearView server cannot be reached");
+    expect(errorMessage(404, "<html>")).toBe("not found");
+    expect(errorMessage(500, { error: 3 })).toBe("the server answered 500");
+  });
+});
+
+describe("getJson", () => {
+  it("returns the body of a good answer", async () => {
+    expect(await getJson("/api/health", {}, answering(200, { ok: 1 }))).toEqual({ ok: 1 });
+  });
+
+  it("throws the server's message with its status", async () => {
+    const failure = getJson("/api/cities/x/routes", {}, answering(404, { error: "no such city" }));
+    await expect(failure).rejects.toEqual(new ApiError(404, "no such city"));
+  });
+
+  it("copes with an answer that is not JSON", async () => {
+    await expect(getJson("/api/cities", {}, answering(502, undefined))).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("turns a network failure into a message, but lets a cancel through", async () => {
+    const offline = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as typeof fetch;
+    await expect(getJson("/api/cities", {}, offline)).rejects.toMatchObject({ status: 0 });
+    const cancelled = (async () => {
+      throw new DOMException("stopped", "AbortError");
+    }) as typeof fetch;
+    await expect(getJson("/api/cities", {}, cancelled)).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("only asks this app's own API", async () => {
+    await expect(getJson("https://elsewhere.example/api/x", {}, answering(200, {}))).rejects.toThrow("/api/");
+  });
+});
+
+describe("cities", () => {
+  it("unwraps the list", async () => {
+    const list = await cities({}, answering(200, { cities: [{ slug: "pune" }] }));
+    expect(list.map((c) => c.slug)).toEqual(["pune"]);
+  });
+});
+
+describe("segment", () => {
+  it("keeps an id inside one path segment", () => {
+    expect(segment("night bus")).toBe("night%20bus");
+    expect(segment("../admin")).toBe("..%2Fadmin");
+    expect(segment("a?b#c")).toBe("a%3Fb%23c");
+  });
+});

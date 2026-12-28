@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_STYLE_URL, INDIA_BOUNDS, styleUrl } from "./map";
+import { DEFAULT_STYLE_URL, INDIA_BOUNDS, paddingBeside, styleUrl } from "./map";
 
 describe("styleUrl", () => {
   it("uses OpenFreeMap when nothing is set", () => {
@@ -31,5 +31,24 @@ describe("INDIA_BOUNDS", () => {
       expect(lat).toBeGreaterThan(south);
       expect(lat).toBeLessThan(north);
     }
+  });
+});
+
+describe("paddingBeside", () => {
+  it("leaves an even margin on a bare map", () => {
+    expect(paddingBeside(1200, 800, false)).toEqual({ top: 24, right: 24, bottom: 24, left: 24 });
+  });
+
+  it("keeps clear of a panel down the left side", () => {
+    const padding = paddingBeside(1200, 800, true);
+    expect(padding.left).toBe(392);
+    expect(padding.left + padding.right).toBeLessThan(1200);
+  });
+
+  it("keeps clear of a panel along the bottom of a phone", () => {
+    const padding = paddingBeside(375, 700, true);
+    expect(padding.left).toBe(24);
+    expect(padding.bottom).toBe(425);
+    expect(padding.top + padding.bottom).toBeLessThan(700);
   });
 });

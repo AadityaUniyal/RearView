@@ -139,7 +139,7 @@ has feeds for.
 ## Phase 8: Web app
 
 - [x] Next.js app with the MapLibre map
-- [ ] City picker
+- [x] City picker
 - [ ] Route and stop picker
 - [ ] Reliability heatmap
 - [ ] Replay page

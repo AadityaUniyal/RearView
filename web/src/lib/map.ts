@@ -35,3 +35,25 @@ export function styleUrl(configured: string | undefined): string {
 function isLocal(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
+
+export type Padding = { top: number; right: number; bottom: number; left: number };
+
+/** Narrower than this, the panel sits along the bottom of the map instead of down its left side. */
+export const NARROW = 560;
+const PANEL_WIDTH = 360;
+const GAP = 16;
+const EDGE = 24;
+
+/**
+ * Room to leave when fitting a place on a map that has a panel over it, so the place shows beside the panel, or
+ * above it on a phone, and not underneath. The panel's size here matches globals.css.
+ */
+export function paddingBeside(width: number, height: number, panel: boolean): Padding {
+  if (!panel) {
+    return { top: EDGE, right: EDGE, bottom: EDGE, left: EDGE };
+  }
+  if (width <= NARROW) {
+    return { top: EDGE, right: EDGE, bottom: Math.round(height * 0.55) + GAP + EDGE, left: EDGE };
+  }
+  return { top: EDGE, right: EDGE + 32, bottom: EDGE, left: Math.min(PANEL_WIDTH, width - 2 * GAP) + 2 * GAP };
+}

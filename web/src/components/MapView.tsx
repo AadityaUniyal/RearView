@@ -3,7 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef } from "react";
-import { INDIA_BOUNDS, styleUrl, WORKER_URL } from "../lib/map";
+import { INDIA_BOUNDS, paddingBeside, styleUrl, WORKER_URL } from "../lib/map";
 
 type Bounds = [number, number, number, number];
 
@@ -13,13 +13,15 @@ type Props = {
   /** Called once the map and its style have loaded, to add layers. */
   onReady?: (map: MapLibreMap) => void;
   label?: string;
+  /** Whether a panel covers part of the map, so places are fitted beside it. */
+  panel?: boolean;
 };
 
 /**
  * A full-size MapLibre map. MapLibre needs a browser, so it is loaded only once the page is in one: it never runs
  * on the server and stays out of the first download.
  */
-export default function MapView({ bounds, onReady, label = "Map" }: Props) {
+export default function MapView({ bounds, onReady, label = "Map", panel = false }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const ready = useRef(onReady);
@@ -41,7 +43,7 @@ export default function MapView({ bounds, onReady, label = "Map" }: Props) {
         container: container.current,
         style: styleUrl(process.env.NEXT_PUBLIC_MAP_STYLE_URL),
         bounds: parse(shown.current),
-        fitBoundsOptions: { padding: 24 },
+        fitBoundsOptions: { padding: paddingBeside(container.current.clientWidth, container.current.clientHeight, panel) },
         attributionControl: { compact: true },
       });
       created.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -61,8 +63,12 @@ export default function MapView({ bounds, onReady, label = "Map" }: Props) {
       return;
     }
     shown.current = corners;
-    map.current?.fitBounds(parse(corners), { padding: 24, duration: 600 });
-  }, [corners]);
+    const m = map.current;
+    if (m) {
+      const box = m.getContainer();
+      m.fitBounds(parse(corners), { padding: paddingBeside(box.clientWidth, box.clientHeight, panel), duration: 600 });
+    }
+  }, [corners, panel]);
 
   return <div ref={container} className="map" role="region" aria-label={label} />;
 }
