@@ -32,7 +32,7 @@ class RetentionFilterTest {
         assertFalse(filter.shouldDrop(Keys.vehiclePing(1, "a", recent), new byte[0]));
         assertFalse(filter.shouldDrop(Keys.vehiclePing(2, "a", old), new byte[0]));
         assertFalse(filter.shouldDrop(Keys.stopArrival(1, "R", "S", old, "a"), new byte[0]));
-        assertFalse(filter.shouldDrop(Keys.hourlySummary(1, "R", "S", old - old % 3_600_000), new byte[0]));
+        assertFalse(filter.shouldDrop(Keys.hourlySummary(1, "R", "S", old - old % 3_600_000, 0), new byte[0]));
         assertFalse(filter.shouldDrop(new byte[] {0, 1, 0x7F}, new byte[0]));
 
         clock.advance(Duration.ofDays(2));

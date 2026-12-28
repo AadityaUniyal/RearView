@@ -8,8 +8,10 @@ public enum KeySpace {
     PINGS_BY_ROUTE(0x02),
     /** A bus reaching a stop. */
     STOP_ARRIVALS(0x03),
-    /** One hour's wait figures at one stop. */
-    HOURLY_SUMMARIES(0x04);
+    /** One hour's wait figures at one stop, for one direction. */
+    HOURLY_SUMMARIES(0x04),
+    /** Bookkeeping: the watermark, what each finished hour wrote, and hours to recompute. */
+    FEED_STATE(0x05);
 
     private final byte tag;
 

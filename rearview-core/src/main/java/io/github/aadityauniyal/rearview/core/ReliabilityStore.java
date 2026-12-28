@@ -1,0 +1,53 @@
+package io.github.aadityauniyal.rearview.core;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.List;
+import java.util.OptionalLong;
+
+/**
+ * Where arrivals and hourly summaries are kept, with the watermark that says which hours are finished.
+ *
+ * <p>Arrivals and summaries are written an hour at a time, and writing an hour again replaces what it held:
+ * recomputing an hour after late pings must not leave the old arrivals beside the new ones, or a bus would seem to
+ * arrive twice. Time ranges are half-open, {@code [from, to)}, in ms since 1970.
+ */
+public interface ReliabilityStore extends Closeable {
+
+    /**
+     * Replaces one hour of one feed, as one atomic write: removes every arrival and summary the hour held, stores
+     * these, and moves the watermark to the hour's end unless it is already later. Every arrival must lie in the
+     * hour and every summary must be for it.
+     */
+    void finishHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries)
+            throws IOException;
+
+    /** Arrivals at a stop on a route, all directions, oldest first. */
+    List<StopArrival> arrivals(int feed, String routeId, String stopId, long fromMillis, long toMillis)
+            throws IOException;
+
+    /** Summaries of a stop on a route for hours starting in the range, by hour and then direction. */
+    List<HourlySummary> summaries(int feed, String routeId, String stopId, long fromMillis, long toMillis)
+            throws IOException;
+
+    /** The end of the latest finished hour: every later hour is still open. Empty before the first. */
+    OptionalLong watermark(int feed) throws IOException;
+
+    /** Checks that an hour's write holds only what belongs to it. */
+    static void checkHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries) {
+        if (hourStartMillis < 0 || hourStartMillis % HourlySummary.HOUR_MILLIS != 0) {
+            throw new IllegalArgumentException("not the start of an hour: " + hourStartMillis);
+        }
+        for (StopArrival arrival : arrivals) {
+            if (arrival.feed() != feed || arrival.arrivalMillis() < hourStartMillis
+                    || arrival.arrivalMillis() >= hourStartMillis + HourlySummary.HOUR_MILLIS) {
+                throw new IllegalArgumentException("arrival outside the hour or the feed: " + arrival);
+            }
+        }
+        for (HourlySummary summary : summaries) {
+            if (summary.feed() != feed || summary.hourStartMillis() != hourStartMillis) {
+                throw new IllegalArgumentException("summary of another hour or feed: " + summary);
+            }
+        }
+    }
+}

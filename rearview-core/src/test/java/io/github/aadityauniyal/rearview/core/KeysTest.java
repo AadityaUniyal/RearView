@@ -37,11 +37,36 @@ class KeysTest {
         assertEquals(new Keys.RouteKey(1, "534", 77, "bus"), Keys.readRoutePing(key));
         assertEquals(77, Keys.timeOf(key));
         assertEquals(88, Keys.timeOf(Keys.stopArrival(1, "534", "S1", 88, "bus")));
-        assertEquals(3_600_000, Keys.timeOf(Keys.hourlySummary(1, "534", "S1", 3_600_000)));
+        assertEquals(3_600_000, Keys.timeOf(Keys.hourlySummary(1, "534", "S1", 3_600_000, 0)));
         assertThrows(IllegalArgumentException.class, () -> Keys.readRoutePing(Keys.vehiclePing(1, "v", 1)));
-        assertThrows(IllegalArgumentException.class, () -> Keys.hourlySummary(1, "r", "s", 1000));
+        assertThrows(IllegalArgumentException.class, () -> Keys.hourlySummary(1, "r", "s", 1000, 0));
         assertThrows(IllegalArgumentException.class, () -> Keys.vehiclePing(1, "v", -1));
         assertThrows(IllegalArgumentException.class, () -> Keys.vehiclePing(70_000, "v", 1));
+    }
+
+    @Test
+    void arrivalSummaryAndStateKeysRoundTrip() {
+        assertEquals(new Keys.ArrivalKey(3, "534", "S1", 88, "bus"),
+                Keys.readStopArrival(Keys.stopArrival(3, "534", "S1", 88, "bus")));
+        for (int direction : new int[] {0, 1, Ping.NONE}) {
+            assertEquals(new Keys.SummaryKey(3, "534", "S1", 7_200_000, direction),
+                    Keys.readHourlySummary(Keys.hourlySummary(3, "534", "S1", 7_200_000, direction)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> Keys.hourlySummary(3, "534", "S1", 0, 2));
+        // One hour's directions sit together, after the hour starts and before the next hour.
+        byte[] from = Keys.hourlySummariesFrom(3, "534", "S1", 7_200_000);
+        byte[] next = Keys.hourlySummariesFrom(3, "534", "S1", 10_800_000);
+        for (int direction : new int[] {0, 1, Ping.NONE}) {
+            byte[] key = Keys.hourlySummary(3, "534", "S1", 7_200_000, direction);
+            assertTrue(Bytes.compare(from, key) < 0 && Bytes.compare(key, next) < 0);
+        }
+        assertEquals(7_200_000, Keys.readLateHour(Keys.lateHour(3, 7_200_000)));
+        assertTrue(Bytes.compare(Keys.lateHoursPrefix(3), Keys.lateHour(3, 0)) < 0);
+        assertEquals(KeySpace.FEED_STATE, Keys.spaceOf(Keys.watermark(3)));
+        assertEquals(KeySpace.FEED_STATE, Keys.spaceOf(Keys.hourManifest(3, 0)));
+        assertThrows(IllegalArgumentException.class, () -> Keys.readLateHour(Keys.watermark(3)));
+        assertThrows(IllegalArgumentException.class, () -> Keys.timeOf(Keys.watermark(3)));
+        assertThrows(IllegalArgumentException.class, () -> Keys.hourManifest(3, 1));
     }
 
     /** Random keys of every space and feed, sorted as the engine sorts them. */
@@ -57,7 +82,7 @@ class KeysTest {
                 case 0 -> keys.add(Keys.vehiclePing(feed, a, t));
                 case 1 -> keys.add(Keys.routePing(feed, a, t, b));
                 case 2 -> keys.add(Keys.stopArrival(feed, a, b, t, "v"));
-                default -> keys.add(Keys.hourlySummary(feed, a, b, (t / 3_600_000) * 3_600_000));
+                default -> keys.add(Keys.hourlySummary(feed, a, b, (t / 3_600_000) * 3_600_000, 1));
             }
         }
         keys.sort(Bytes.COMPARATOR);
@@ -121,7 +146,7 @@ class KeysTest {
         List<byte[]> keys = mixedKeys(new Random(4));
         for (KeySpace space : List.of(KeySpace.STOP_ARRIVALS, KeySpace.HOURLY_SUMMARIES)) {
             byte[] from = space == KeySpace.STOP_ARRIVALS ? Keys.stopArrivalsFrom(0, "1", "12", 0)
-                    : Keys.hourlySummary(0, "1", "12", 0);
+                    : Keys.hourlySummariesFrom(0, "1", "12", 0);
             byte[] to = Keys.prefixEnd(java.util.Arrays.copyOf(from, from.length - 8));
             long previous = -1;
             for (byte[] key : keys) {

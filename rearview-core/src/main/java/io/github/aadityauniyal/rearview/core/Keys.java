@@ -11,7 +11,10 @@ import java.nio.charset.StandardCharsets;
  * pings by vehicle   feed u16, 0x01, vehicle, time u64
  * pings by route     feed u16, 0x02, route, time u64, vehicle
  * stop arrivals      feed u16, 0x03, route, stop, arrival time u64, vehicle
- * hourly summaries   feed u16, 0x04, route, stop, hour start u64
+ * hourly summaries   feed u16, 0x04, route, stop, hour start u64, direction u8
+ * feed state         feed u16, 0x05, 0x01                      the watermark
+ *                    feed u16, 0x05, 0x02, hour start u64      what a finished hour wrote
+ *                    feed u16, 0x05, 0x03, hour start u64      an hour that late pings changed
  * </pre>
  *
  * Numbers are big-endian and times are ms since 1970, so byte order is numeric order and any time range is one
@@ -53,11 +56,44 @@ public final class Keys {
         return new Builder(feed, KeySpace.STOP_ARRIVALS).id(routeId).id(stopId).time(arrivalMillis).bytes();
     }
 
-    public static byte[] hourlySummary(int feed, String routeId, String stopId, long hourStartMillis) {
-        if (hourStartMillis % 3_600_000 != 0) {
-            throw new IllegalArgumentException("not the start of an hour: " + hourStartMillis);
+    /** A summary's key. Direction comes last, so one scan over a stop's hours returns both directions. */
+    public static byte[] hourlySummary(int feed, String routeId, String stopId, long hourStartMillis,
+            int directionId) {
+        return new Builder(feed, KeySpace.HOURLY_SUMMARIES).id(routeId).id(stopId).time(hour(hourStartMillis))
+                .direction(directionId).bytes();
+    }
+
+    /** The first summary key of a stop at or after an hour. */
+    public static byte[] hourlySummariesFrom(int feed, String routeId, String stopId, long hourStartMillis) {
+        return new Builder(feed, KeySpace.HOURLY_SUMMARIES).id(routeId).id(stopId).time(hour(hourStartMillis))
+                .bytes();
+    }
+
+    /** Where a feed keeps its watermark. */
+    public static byte[] watermark(int feed) {
+        return new Builder(feed, KeySpace.FEED_STATE).tag(0x01).bytes();
+    }
+
+    /** Where a feed records what a finished hour wrote, so recomputing the hour can remove it. */
+    public static byte[] hourManifest(int feed, long hourStartMillis) {
+        return new Builder(feed, KeySpace.FEED_STATE).tag(0x02).time(hour(hourStartMillis)).bytes();
+    }
+
+    /** The mark on an hour that late pings changed. */
+    public static byte[] lateHour(int feed, long hourStartMillis) {
+        return new Builder(feed, KeySpace.FEED_STATE).tag(0x03).time(hour(hourStartMillis)).bytes();
+    }
+
+    /** All of a feed's late-hour marks start with this. */
+    public static byte[] lateHoursPrefix(int feed) {
+        return new Builder(feed, KeySpace.FEED_STATE).tag(0x03).bytes();
+    }
+
+    private static long hour(long millis) {
+        if (millis % 3_600_000 != 0) {
+            throw new IllegalArgumentException("not the start of an hour: " + millis);
         }
-        return new Builder(feed, KeySpace.HOURLY_SUMMARIES).id(routeId).id(stopId).time(hourStartMillis).bytes();
+        return millis;
     }
 
     /** Every key of one feed starts with this. */
@@ -117,6 +153,43 @@ public final class Keys {
         return parts;
     }
 
+    /** The parts of a key in the stop arrival space. */
+    public record ArrivalKey(int feed, String routeId, String stopId, long arrivalMillis, String vehicleId) {
+    }
+
+    public static ArrivalKey readStopArrival(byte[] key) {
+        ByteBuffer in = expect(key, KeySpace.STOP_ARRIVALS);
+        ArrivalKey parts = new ArrivalKey(feedOf(key), id(in), id(in), in.getLong(), id(in));
+        end(in);
+        return parts;
+    }
+
+    /** The parts of a key in the hourly summary space. */
+    public record SummaryKey(int feed, String routeId, String stopId, long hourStartMillis, int directionId) {
+    }
+
+    public static SummaryKey readHourlySummary(byte[] key) {
+        ByteBuffer in = expect(key, KeySpace.HOURLY_SUMMARIES);
+        SummaryKey parts = new SummaryKey(feedOf(key), id(in), id(in), in.getLong(), direction(in.get()));
+        end(in);
+        return parts;
+    }
+
+    /** The hour in a late-hour mark. */
+    public static long readLateHour(byte[] key) {
+        ByteBuffer in = expect(key, KeySpace.FEED_STATE);
+        if (in.get() != 0x03) {
+            throw new IllegalArgumentException("not a late-hour mark");
+        }
+        long hour = in.getLong();
+        end(in);
+        return hour;
+    }
+
+    private static int direction(byte b) {
+        return b == (byte) 0xFF ? Ping.NONE : b;
+    }
+
     /** The time stored in a key of any space, which every space has: the last u64 of the time-ordered part. */
     public static long timeOf(byte[] key) {
         KeySpace space = spaceOf(key);
@@ -131,7 +204,7 @@ public final class Keys {
                 skipId(in);
                 skipId(in);
             }
-            default -> throw new IllegalStateException();
+            default -> throw new IllegalArgumentException("feed state keys have no time of their own");
         }
         return in.getLong();
     }
@@ -184,6 +257,20 @@ public final class Keys {
             out.write(bytes.length >>> 8);
             out.write(bytes.length);
             out.write(bytes, 0, bytes.length);
+            return this;
+        }
+
+        Builder tag(int tag) {
+            out.write(tag);
+            return this;
+        }
+
+        /** 0, 1, or 0xFF for none, so none sorts after both directions. */
+        Builder direction(int directionId) {
+            if (directionId != Ping.NONE && directionId != 0 && directionId != 1) {
+                throw new IllegalArgumentException("direction must be 0, 1 or NONE");
+            }
+            out.write(directionId == Ping.NONE ? 0xFF : directionId);
             return this;
         }
 
