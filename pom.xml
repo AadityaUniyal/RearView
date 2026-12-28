@@ -14,6 +14,7 @@
 
     <modules>
         <module>sediment</module>
+        <module>rearview-core</module>
         <module>rearview-server</module>
     </modules>
 

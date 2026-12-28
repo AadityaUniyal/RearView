@@ -95,7 +95,7 @@ has feeds for.
 
 ## Phase 5: Ingest into storage
 
-- [ ] `rearview-core` module: `Ping` and its binary encoding
+- [x] `rearview-core` module: `Ping` and its binary encoding
 - [ ] Key encoding for the four key spaces, each starting with the feed id, with ordering tests
 - [ ] `PingStore` interface
 - [ ] `SedimentPingStore`
