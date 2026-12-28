@@ -53,11 +53,13 @@ curl localhost:8080/api/health
 curl localhost:8080/api/cities/sim/routes
 curl localhost:8080/api/cities/sim/routes/R1/stops
 curl localhost:8080/api/cities/sim/routes/R1/stops/R1-S6/reliability?weeks=1
+curl "localhost:8080/api/cities/sim/vehicles/SIM-0001/track?from=2026-12-27T02:30:00Z&to=2026-12-27T03:30:00Z"
 ```
 
 `serve` runs the web server with the REST API under `/api`, until it is stopped with Ctrl-C. `--simulated`
 serves the simulator's made-up city as `sim`, with its last two days (`--days N`, up to 28) already run
-through ingest and reliability, so the reliability endpoint has something to show.
+through ingest and reliability, so the reliability endpoint has something to show; the last of those days'
+pings are kept for the track endpoint (use yesterday's date in the example).
 
 ## Docs
 

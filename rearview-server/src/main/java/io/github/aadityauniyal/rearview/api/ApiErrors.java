@@ -2,6 +2,7 @@ package io.github.aadityauniyal.rearview.api;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -28,5 +29,11 @@ public class ApiErrors {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Error> wrongType(MethodArgumentTypeMismatchException e) {
         return ResponseEntity.badRequest().body(new Error(e.getName() + " is not valid"));
+    }
+
+    /** A query parameter the endpoint needs is missing. */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Error> missing(MissingServletRequestParameterException e) {
+        return ResponseEntity.badRequest().body(new Error(e.getParameterName() + " is needed"));
     }
 }

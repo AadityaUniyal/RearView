@@ -303,7 +303,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
-| `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
+| `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's pings, oldest first, for replay: ISO-8601 times at most 24 hours apart, at most 17,280 points with `truncated` set when there were more |
 | `GET /api/cities/{city}/live` | latest positions, as context only |
 | `GET /api/engine/stats` | Sediment metrics |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
@@ -311,7 +311,9 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 
 Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
 own. Errors are `{"error": "..."}` with a message written for the client; no stack trace or exception message
-from inside the server reaches it.
+from inside the server reaches it. A value the vehicle did not report, such as its bearing or trip, is null
+rather than a stand-in number. A vehicle with no pings gives an empty answer, not a 404: a feed's vehicles come
+and go.
 
 The reliability endpoint ends its window at the feed's watermark, the end of the last finished hour, so it never
 shows an hour that could still change. Each weekday and hour cell pools the headways of every week in the window
