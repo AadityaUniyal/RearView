@@ -113,7 +113,7 @@ has feeds for.
 - [x] Headways per route, direction and stop
 - [x] Average and excess wait
 - [x] Hourly summaries with a watermark
-- [ ] Late pings mark their hour for recomputation
+- [x] Late pings mark their hour for recomputation
 - [ ] Check detected arrivals against the simulator's true arrival times
 
 **Ends with:** wait figures whose error against known arrivals is measured.

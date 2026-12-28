@@ -15,7 +15,11 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 /**
@@ -28,6 +32,10 @@ import java.util.function.Supplier;
  * <p>An hour is finished {@link #lateness} after it ends: the watermark. Pings that arrive later than that are
  * still stored, and the hour can be summarized again. Hours are finished in order, because a headway that closes
  * in one hour may open in the hour before, whose arrivals are read back from the store.
+ *
+ * <p>Late pings mark their hour (see {@link LateHourMarker}). {@link #recomputeLateHours} summarizes each marked
+ * hour again, and the hours after it that read from it: their first headways open in it, and their detection
+ * looks back into it.
  *
  * <p>Detection in an hour starts {@link #lookback} before it, so a bus already on its trip at the start of the
  * hour is followed from where it was; arrivals in that earlier stretch belong to the earlier hour and are dropped.
@@ -103,8 +111,45 @@ public final class HourlySummarizer {
         return done;
     }
 
+    /** Recomputes late hours, then finishes the hours now due: what a feed's reliability job runs each time. */
+    public synchronized List<Result> run(Instant now, long firstHour) throws IOException {
+        List<Result> done = new ArrayList<>(recomputeLateHours());
+        done.addAll(finishDueHours(now, firstHour));
+        return done;
+    }
+
+    /**
+     * Summarizes again every hour marked late, and the finished hours after it that depend on it, in order. A
+     * mark is removed with its hour's new summary, unless it was set again meanwhile.
+     */
+    public synchronized List<Result> recomputeLateHours() throws IOException {
+        refresh();
+        OptionalLong watermark = store.watermark(feed);
+        SortedMap<Long, Long> late = store.lateHours(feed);
+        if (watermark.isEmpty() || late.isEmpty()) {
+            return List.of();
+        }
+        long dependents = (maxGap.toMillis() + lookback.toMillis() + HOUR - 1) / HOUR;
+        SortedSet<Long> hours = new TreeSet<>();
+        for (long hour : late.keySet()) {
+            for (long h = hour; h <= hour + dependents * HOUR && h < watermark.getAsLong(); h += HOUR) {
+                hours.add(h);
+            }
+        }
+        List<Result> done = new ArrayList<>();
+        for (long hour : hours) {
+            Long mark = late.get(hour);
+            done.add(summarize(hour, mark == null ? OptionalLong.empty() : OptionalLong.of(mark)));
+        }
+        return done;
+    }
+
     /** Summarizes one hour from the pings stored now, replacing whatever the hour held. */
     public synchronized Result summarize(long hourStartMillis) throws IOException {
+        return summarize(hourStartMillis, OptionalLong.empty());
+    }
+
+    private Result summarize(long hourStartMillis, OptionalLong lateMark) throws IOException {
         refresh();
         if (HourlySummary.hourOf(hourStartMillis, offsetMillis) != hourStartMillis) {
             throw new IllegalArgumentException("not the start of one of this feed's hours: " + hourStartMillis);
@@ -152,7 +197,7 @@ public final class HourlySummarizer {
             summaries.add(new HourlySummary(feed, group.routeId(), group.directionId(), group.stopId(),
                     hourStartMillis, seen.getOrDefault(group, 0), figures.actual(), figures.scheduled()));
         }
-        store.finishHour(feed, hourStartMillis, arrivals, summaries);
+        store.finishHour(feed, hourStartMillis, arrivals, summaries, lateMark);
         return new Result(hourStartMillis, arrivals.size(), summaries.size());
     }
 

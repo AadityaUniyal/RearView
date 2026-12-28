@@ -6,11 +6,15 @@ import io.github.aadityauniyal.sediment.Snapshot;
 import io.github.aadityauniyal.sediment.WriteBatch;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * Arrivals and summaries in Sediment, beside the pings in the same engine.
@@ -30,9 +34,11 @@ public final class SedimentReliabilityStore implements ReliabilityStore {
         this.db = db;
     }
 
+    private final SecureRandom marks = new SecureRandom();
+
     @Override
     public synchronized void finishHour(int feed, long hourStartMillis, List<StopArrival> arrivals,
-            List<HourlySummary> summaries) throws IOException {
+            List<HourlySummary> summaries, OptionalLong lateMark) throws IOException {
         ReliabilityStore.checkHour(feed, hourStartMillis, arrivals, summaries);
         long end = hourStartMillis + HourlySummary.HOUR_MILLIS;
         WriteBatch batch = new WriteBatch();
@@ -67,6 +73,12 @@ public final class SedimentReliabilityStore implements ReliabilityStore {
             }
             batch.put(Keys.hourManifest(feed, hourStartMillis),
                     ReliabilityCodec.encodeManifest(new ArrayList<>(written)));
+            if (lateMark.isPresent()) {
+                byte[] current = db.get(Keys.lateHour(feed, hourStartMillis), snapshot);
+                if (current != null && ByteBuffer.wrap(current).getLong() == lateMark.getAsLong()) {
+                    batch.delete(Keys.lateHour(feed, hourStartMillis));
+                }
+            }
             byte[] mark = db.get(Keys.watermark(feed), snapshot);
             if (mark == null || ByteBuffer.wrap(mark).getLong() < end) {
                 batch.put(Keys.watermark(feed), ByteBuffer.allocate(8).putLong(end).array());
@@ -104,6 +116,33 @@ public final class SedimentReliabilityStore implements ReliabilityStore {
                 Keys.hourlySummariesFrom(feed, routeId, stopId, toMillis))) {
             while (cursor.next()) {
                 out.add(ReliabilityCodec.decodeSummary(Keys.readHourlySummary(cursor.key()), cursor.value()));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Marks are random values rather than a counter, so no counter has to survive a restart for a new mark to
+     * differ from the one a recomputation read. Taken under the same lock as {@link #finishHour}, so a mark and
+     * the check that removes it never interleave.
+     */
+    @Override
+    public synchronized void markLate(int feed, Collection<Long> hourStarts) throws IOException {
+        WriteBatch batch = new WriteBatch();
+        for (long hour : hourStarts) {
+            ReliabilityStore.checkHour(feed, hour, List.of(), List.of());
+            batch.put(Keys.lateHour(feed, hour), ByteBuffer.allocate(8).putLong(marks.nextLong()).array());
+        }
+        db.write(batch);
+    }
+
+    @Override
+    public SortedMap<Long, Long> lateHours(int feed) throws IOException {
+        SortedMap<Long, Long> out = new TreeMap<>();
+        byte[] prefix = Keys.lateHoursPrefix(feed);
+        try (Cursor cursor = db.scan(prefix, Keys.prefixEnd(prefix))) {
+            while (cursor.next()) {
+                out.put(Keys.readLateHour(cursor.key()), ByteBuffer.wrap(cursor.value()).getLong());
             }
         }
         return out;

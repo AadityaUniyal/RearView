@@ -2,8 +2,10 @@ package io.github.aadityauniyal.rearview.core;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.SortedMap;
 
 /**
  * Where arrivals and hourly summaries are kept, with the watermark that says which hours are finished.
@@ -19,8 +21,24 @@ public interface ReliabilityStore extends Closeable {
      * these, and moves the watermark to the hour's end unless it is already later. Every arrival must lie in the
      * hour and every summary must be for it.
      */
-    void finishHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries)
-            throws IOException;
+    default void finishHour(int feed, long hourStartMillis, List<StopArrival> arrivals,
+            List<HourlySummary> summaries) throws IOException {
+        finishHour(feed, hourStartMillis, arrivals, summaries, OptionalLong.empty());
+    }
+
+    /**
+     * As {@link #finishHour(int, long, List, List)}, and also removes the hour's late mark in the same write if
+     * the mark still has the value {@code lateMark}. A mark set again since that value was read stays, so pings
+     * that arrived during the recomputation are not forgotten.
+     */
+    void finishHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries,
+            OptionalLong lateMark) throws IOException;
+
+    /** Marks finished hours for recomputation, each with a new mark value, in one write. */
+    void markLate(int feed, Collection<Long> hourStarts) throws IOException;
+
+    /** The hours marked for recomputation, earliest first, with each mark's value. */
+    SortedMap<Long, Long> lateHours(int feed) throws IOException;
 
     /** Arrivals at a stop on a route, all directions, oldest first. */
     List<StopArrival> arrivals(int feed, String routeId, String stopId, long fromMillis, long toMillis)

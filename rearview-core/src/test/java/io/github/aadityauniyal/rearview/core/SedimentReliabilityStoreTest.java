@@ -56,7 +56,7 @@ class SedimentReliabilityStoreTest extends ReliabilityStoreContract {
     }
 
     /** The reference store after these hours were finished in order. */
-    private static MemoryReliabilityStore replay(List<Hour> hours) {
+    private static MemoryReliabilityStore replay(List<Hour> hours) throws IOException {
         MemoryReliabilityStore store = new MemoryReliabilityStore();
         for (Hour hour : hours) {
             store.finishHour(1, hour.start(), hour.arrivals(), hour.summaries());

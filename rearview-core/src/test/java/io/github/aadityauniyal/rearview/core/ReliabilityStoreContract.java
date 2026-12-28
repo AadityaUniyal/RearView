@@ -2,14 +2,17 @@ package io.github.aadityauniyal.rearview.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Random;
+import java.util.SortedMap;
 import org.junit.jupiter.api.Test;
 
 /** What every {@link ReliabilityStore} must do, checked against {@link MemoryReliabilityStore}. */
@@ -47,6 +50,7 @@ public abstract class ReliabilityStoreContract {
             }
         }
         all.add(store.watermark(1));
+        all.add(store.lateHours(1).keySet());
         return all;
     }
 
@@ -149,6 +153,32 @@ public abstract class ReliabilityStoreContract {
     }
 
     @Test
+    public void aLateMarkIsClearedOnlyByTheRecomputationThatSawIt() throws IOException {
+        try (ReliabilityStore store = open()) {
+            assertEquals(Map.of(), store.lateHours(1));
+            store.markLate(1, List.of(4 * H, 2 * H));
+            SortedMap<Long, Long> marks = store.lateHours(1);
+            assertEquals(List.of(2 * H, 4 * H), new ArrayList<>(marks.keySet()));
+            assertEquals(Map.of(), store.lateHours(2));
+
+            store.finishHour(1, 2 * H, List.of(), List.of());
+            assertEquals(marks, store.lateHours(1), "finishing without the mark leaves it");
+            store.finishHour(1, 2 * H, List.of(), List.of(), OptionalLong.of(marks.get(2 * H)));
+            assertEquals(List.of(4 * H), new ArrayList<>(store.lateHours(1).keySet()));
+
+            // More late pings for 04:00 while it was being recomputed: the old value no longer clears it.
+            store.markLate(1, List.of(4 * H));
+            long fresh = store.lateHours(1).get(4 * H);
+            assertTrue(fresh != marks.get(4 * H));
+            store.finishHour(1, 4 * H, List.of(), List.of(), OptionalLong.of(marks.get(4 * H)));
+            assertEquals(List.of(4 * H), new ArrayList<>(store.lateHours(1).keySet()));
+            store.finishHour(1, 4 * H, List.of(), List.of(), OptionalLong.of(fresh));
+            assertEquals(Map.of(), store.lateHours(1));
+            assertThrows(IllegalArgumentException.class, () -> store.markLate(1, List.of(H + 1)));
+        }
+    }
+
+    @Test
     public void survivesClosingAndOpening() throws IOException {
         if (!persistent()) {
             return;
@@ -156,6 +186,7 @@ public abstract class ReliabilityStoreContract {
         List<Object> before;
         try (ReliabilityStore store = open()) {
             store.finishHour(1, 0, List.of(arrival("R", "A", 10, "a", 1)), List.of(summary("R", "A", 0, 1, 1)));
+            store.markLate(1, List.of(0L));
             before = state(store);
         }
         try (ReliabilityStore store = open()) {

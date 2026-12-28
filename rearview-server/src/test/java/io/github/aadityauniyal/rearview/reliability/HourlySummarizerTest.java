@@ -7,6 +7,7 @@ import io.github.aadityauniyal.rearview.core.HourlySummary;
 import io.github.aadityauniyal.rearview.core.MemoryPingStore;
 import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.core.PingStore;
 import io.github.aadityauniyal.rearview.core.WaitStats;
 import io.github.aadityauniyal.rearview.gtfs.Route;
 import io.github.aadityauniyal.rearview.gtfs.ServiceCalendar;
@@ -14,6 +15,7 @@ import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.gtfs.Stop;
 import io.github.aadityauniyal.rearview.gtfs.StopTime;
 import io.github.aadityauniyal.rearview.gtfs.Trip;
+import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.sim.Geo;
 import java.io.IOException;
 import java.time.DayOfWeek;
@@ -144,5 +146,102 @@ class HourlySummarizerTest {
         assertEquals(0, eight.arrivals());
         assertEquals(WaitStats.EMPTY, eight.actual());
         assertEquals(OptionalDouble.of(300), eight.scheduled().orElseThrow().averageWaitSeconds());
+    }
+
+    @Test
+    void latePingsGetTheirHourAndTheHoursAfterItSummarizedAgain() throws IOException {
+        StaticGtfs city = city();
+        MemoryPingStore pings = new MemoryPingStore();
+        List<Ping> all = pings(city, Map.of());
+        List<Ping> held = all.stream().filter(p -> p.vehicleId().equals("BUS-7")).toList(); // the 08:10 trip
+        pings.write(all.stream().filter(p -> !held.contains(p)).toList());
+        MemoryReliabilityStore store = new MemoryReliabilityStore();
+        HourlySummarizer summarizer = HourlySummarizer.withDefaults(1, pings, store, () -> city);
+        summarizer.run(Instant.ofEpochMilli(at(11, 15)), at(7, 0));
+        assertEquals(5, find(store, "S0", at(8, 0)).arrivals());
+        assertEquals(List.of(), summarizer.recomputeLateHours());
+
+        LateHourMarker marker = new LateHourMarker(1, store, summarizer::hourOf);
+        Ingester ingester = new Ingester(pings, 1, marker);
+        assertEquals(0, marker.beforeWrite(List.of(all.get(0)).stream()
+                .map(p -> Ping.of(1, "X", at(11, 0), 28.6, 77.2, 0, 0, "L", "", 0, false)).toList()));
+        assertEquals(3, marker.beforeWrite(held));
+        pings.write(held);
+        marker.afterWrite(held);
+        assertEquals(List.of(at(8, 0)), new ArrayList<>(store.lateHours(1).keySet()));
+
+        List<HourlySummarizer.Result> redone = summarizer.run(Instant.ofEpochMilli(at(11, 15)), at(7, 0));
+        // 08:00, then 09:00 and 10:00, whose first headways and look-back read 08:00; 11:00 is not finished.
+        assertEquals(List.of(at(8, 0), at(9, 0), at(10, 0)), redone.stream().map(HourlySummarizer.Result::hourStartMillis)
+                .toList());
+        assertEquals(6, find(store, "S0", at(8, 0)).arrivals());
+        assertEquals(new WaitStats(6, 3600, 2_160_000, 600), find(store, "S0", at(8, 0)).actual());
+        assertEquals(Map.of(), store.lateHours(1));
+        assertEquals(OptionalLong.of(at(11, 0)), store.watermark(1));
+        assertTrue(ingester.vehiclesTracked() == 0);
+    }
+
+    @Test
+    void aPingThatLandsDuringTheRecomputationKeepsItsMark() throws IOException {
+        StaticGtfs city = city();
+        List<Ping> all = pings(city, Map.of());
+        List<Ping> early = all.stream().filter(p -> p.vehicleId().equals("BUS-7")).toList();
+        List<Ping> later = all.stream().filter(p -> p.vehicleId().equals("BUS-8")).toList();
+        MemoryReliabilityStore store = new MemoryReliabilityStore();
+        HourlySummarizer[] summarizer = new HourlySummarizer[1];
+        boolean[] armed = {false};
+        MemoryPingStore memory = new MemoryPingStore();
+        PingStore pings = new PingStore() {
+            @Override
+            public void write(List<Ping> batch) {
+                memory.write(batch);
+            }
+
+            @Override
+            public List<Ping> vehicleTrack(int feed, String vehicleId, long from, long to, int limit) {
+                return memory.vehicleTrack(feed, vehicleId, from, to, limit);
+            }
+
+            @Override
+            public void sync() {
+            }
+
+            @Override
+            public void close() {
+            }
+
+            @Override
+            public List<Ping> routePings(int feed, String routeId, long from, long to, int limit) {
+                List<Ping> read = memory.routePings(feed, routeId, from, to, limit);
+                if (armed[0]) {
+                    // The 08:20 trip's pings arrive just after the recomputation has read the hour.
+                    armed[0] = false;
+                    try {
+                        LateHourMarker marker = new LateHourMarker(1, store, summarizer[0]::hourOf);
+                        marker.beforeWrite(later);
+                        memory.write(later);
+                        marker.afterWrite(later);
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+                return read;
+            }
+        };
+        pings.write(all.stream().filter(p -> !early.contains(p) && !later.contains(p)).toList());
+        summarizer[0] = HourlySummarizer.withDefaults(1, pings, store, () -> city);
+        summarizer[0].run(Instant.ofEpochMilli(at(9, 15)), at(7, 0));
+        LateHourMarker marker = new LateHourMarker(1, store, summarizer[0]::hourOf);
+        marker.beforeWrite(early);
+        pings.write(early);
+        marker.afterWrite(early);
+
+        armed[0] = true;
+        summarizer[0].recomputeLateHours();
+        assertEquals(5, find(store, "S0", at(8, 0)).arrivals(), "the recomputation read the hour too early");
+        assertEquals(List.of(at(8, 0)), new ArrayList<>(store.lateHours(1).keySet()), "so the mark stays");
+        summarizer[0].recomputeLateHours();
+        assertEquals(6, find(store, "S0", at(8, 0)).arrivals());
+        assertEquals(Map.of(), store.lateHours(1));
     }
 }

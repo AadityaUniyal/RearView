@@ -122,8 +122,8 @@ class IngesterTest {
         Counting store = new Counting();
         Ingester ingester = new Ingester(store, 1);
         byte[] bytes = feed(1000, at("a", 990), at("b", 995));
-        assertEquals(new IngestResult(2, 0, 0, 0, 0), ingester.ingest(Instant.ofEpochSecond(1000), bytes));
-        assertEquals(new IngestResult(0, 2, 0, 0, 0), ingester.ingest(Instant.ofEpochSecond(1005), bytes));
+        assertEquals(new IngestResult(2, 0, 0, 0, 0, 0), ingester.ingest(Instant.ofEpochSecond(1000), bytes));
+        assertEquals(new IngestResult(0, 2, 0, 0, 0, 0), ingester.ingest(Instant.ofEpochSecond(1005), bytes));
         assertEquals(List.of(2, 0), store.writes);
         assertEquals(2, ingester.vehiclesTracked());
     }
@@ -133,9 +133,9 @@ class IngesterTest {
         Counting store = new Counting();
         Ingester ingester = new Ingester(store, 1);
         ingester.ingest(Instant.ofEpochSecond(1000), feed(1000, at("a", 990)));
-        assertEquals(new IngestResult(0, 1, 0, 0, 0),
+        assertEquals(new IngestResult(0, 1, 0, 0, 0, 0),
                 ingester.ingest(Instant.ofEpochSecond(1010), feed(1010, at("a", 980))));
-        assertEquals(new IngestResult(1, 0, 0, 0, 0),
+        assertEquals(new IngestResult(1, 0, 0, 0, 0, 0),
                 ingester.ingest(Instant.ofEpochSecond(1020), feed(1020, at("a", 1015))));
         assertEquals(2, store.vehicleTrack(1, "a", 0, Long.MAX_VALUE, 10).size());
     }
@@ -151,7 +151,7 @@ class IngesterTest {
         assertTrue(ping.timestampFromHeader());
         assertEquals(1_003_000, ping.receivedAtMillis());
 
-        assertEquals(new IngestResult(0, 0, 0, 1, 0), ingester.ingest(Instant.ofEpochSecond(1010), feed(0, at("b", 0))));
+        assertEquals(new IngestResult(0, 0, 0, 1, 0, 0), ingester.ingest(Instant.ofEpochSecond(1010), feed(0, at("b", 0))));
     }
 
     @Test
@@ -160,7 +160,57 @@ class IngesterTest {
         Ingester ingester = new Ingester(store, 1);
         IngestResult result = ingester.ingest(Instant.ofEpochSecond(10_000),
                 feed(10_000, at("a", 9_990), at("a", 9_990), at("b", 10_000 + 3601), at("c", 10_000 + 3599)));
-        assertEquals(new IngestResult(2, 0, 1, 0, 1), result);
+        assertEquals(new IngestResult(2, 0, 1, 0, 1, 0), result);
+    }
+
+    @Test
+    void latePingsAreMarkedBeforeAndAfterTheyAreWritten() throws IOException {
+        List<String> events = new ArrayList<>();
+        MemoryPingStore memory = new MemoryPingStore();
+        PingStore store = new PingStore() {
+            @Override
+            public void write(List<Ping> batch) {
+                events.add("write " + batch.size());
+                memory.write(batch);
+            }
+
+            @Override
+            public List<Ping> vehicleTrack(int feed, String vehicleId, long from, long to, int limit) {
+                return memory.vehicleTrack(feed, vehicleId, from, to, limit);
+            }
+
+            @Override
+            public List<Ping> routePings(int feed, String routeId, long from, long to, int limit) {
+                return memory.routePings(feed, routeId, from, to, limit);
+            }
+
+            @Override
+            public void sync() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        LateHours hours = new LateHours() {
+            @Override
+            public int beforeWrite(List<Ping> pings) {
+                events.add("before " + pings.size());
+                return (int) pings.stream().filter(p -> p.timestampMillis() < 1_000_000).count();
+            }
+
+            @Override
+            public void afterWrite(List<Ping> pings) {
+                events.add("after " + pings.size());
+            }
+        };
+        Ingester ingester = new Ingester(store, 1, hours);
+        IngestResult result = ingester.ingest(Instant.ofEpochSecond(1100), feed(1100, at("a", 990), at("b", 1090)));
+        assertEquals(new IngestResult(2, 0, 0, 0, 0, 1), result);
+        ingester.ingest(Instant.ofEpochSecond(1200), feed(1200, at("a", 1190)));
+        ingester.ingest(Instant.ofEpochSecond(1300), feed(1300, at("a", 1190)));
+        assertEquals(List.of("before 2", "write 2", "after 2", "before 1", "write 1", "write 0"), events,
+                "no marks for on-time pings, and none for a snapshot with nothing new");
     }
 
     @Test

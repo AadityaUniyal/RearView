@@ -26,6 +26,9 @@ import java.util.Set;
  * <p>Each snapshot becomes one {@link PingStore#write} call, so a crash keeps a snapshot whole or not at all.
  * The memory is updated only after the write succeeds, so a failed write is retried by the next snapshot.
  *
+ * <p>Pings for an hour reliability has already finished are stored like any other, and the hour is marked
+ * through {@link LateHours} to be summarized again.
+ *
  * <p>A ping uses the vehicle's own time. Without one, the feed header's time is used and the ping is marked.
  * Pings stamped more than an hour after the fetch are left out: a clock that far ahead would put a bus's
  * report into a future hour that has not happened.
@@ -37,11 +40,18 @@ public final class Ingester {
 
     private final PingStore store;
     private final int feed;
+    private final LateHours lateHours;
     private final Map<String, Long> lastWritten = new HashMap<>();
 
     public Ingester(PingStore store, int feed) {
+        this(store, feed, LateHours.NONE);
+    }
+
+    /** An ingester that tells reliability about pings for hours it has already finished. */
+    public Ingester(PingStore store, int feed, LateHours lateHours) {
         this.store = store;
         this.feed = feed;
+        this.lateHours = lateHours;
     }
 
     /** Parses and stores one snapshot. Bytes that are not GTFS-Realtime throw and store nothing. */
@@ -80,11 +90,15 @@ public final class Ingester {
                     vehicle.bearing(), vehicle.speed(), vehicle.routeId(), vehicle.tripId(), fetchedMillis,
                     fromHeader));
         }
+        int late = pings.isEmpty() ? 0 : lateHours.beforeWrite(pings);
         store.write(pings);
+        if (late > 0) {
+            lateHours.afterWrite(pings);
+        }
         for (Ping ping : pings) {
             lastWritten.put(ping.vehicleId(), ping.timestampMillis());
         }
-        return new IngestResult(pings.size(), unchanged, duplicates, withoutTime, future);
+        return new IngestResult(pings.size(), unchanged, duplicates, withoutTime, future, late);
     }
 
     /** Vehicles whose latest time is remembered. */
