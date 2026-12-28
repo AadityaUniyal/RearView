@@ -7,11 +7,10 @@ import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.ingest.IngestResult;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.sim.FeedSimulator;
-import io.github.aadityauniyal.rearview.sim.SimulationOptions;
+import io.github.aadityauniyal.rearview.sim.SimulatedDays;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 
 /**
  * Past days of a simulated city, run through the real pipeline: each day's messy feed is polled every ten seconds,
@@ -43,13 +42,12 @@ public final class SimulatedHistory {
         if (days < 0) {
             throw new IllegalArgumentException("days must not be negative");
         }
-        ZoneId zone = city.timezone().orElseThrow(() -> new IllegalArgumentException("the city needs a time zone"));
+        SimulatedDays simulated = new SimulatedDays(city, seed);
         long stored = 0;
         long hours = 0;
         for (int d = days - 1; d >= 0; d--) {
             LocalDate date = lastDay.minusDays(d);
-            FeedSimulator simulator = new FeedSimulator(city,
-                    SimulationOptions.messy(seed + date.toEpochDay(), SimulationOptions.serviceDay(date, zone)));
+            FeedSimulator simulator = simulated.day(date);
             PingStore day = d == 0 ? pings : new MemoryPingStore();
             Ingester ingester = new Ingester(day, feed);
             long first = simulator.firstDeparture();

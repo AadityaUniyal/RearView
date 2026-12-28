@@ -304,7 +304,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's pings, oldest first, for replay: ISO-8601 times at most 24 hours apart, at most 17,280 points with `truncated` set when there were more |
-| `GET /api/cities/{city}/live` | latest positions, as context only |
+| `GET /api/cities/{city}/live?route=` | each bus's latest position from the last five minutes, as context only, optionally for one route |
 | `GET /api/engine/stats` | Sediment metrics |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
 | `/api/admin/feeds` (signed-in admin only) | add, edit, test, pause and remove feeds; feed health reports |
@@ -314,6 +314,10 @@ own. Errors are `{"error": "..."}` with a message written for the client; no sta
 from inside the server reaches it. A value the vehicle did not report, such as its bearing or trip, is null
 rather than a stand-in number. A vehicle with no pings gives an empty answer, not a 404: a feed's vehicles come
 and go.
+
+The live view is read from memory, not the store: ingest writes through a wrapper around the city's ping store
+that, once a write has succeeded, keeps each vehicle's latest ping. A vehicle quiet for an hour is dropped from
+it. Positions older than five minutes are not shown, as a bus that stopped reporting could be anywhere.
 
 The reliability endpoint ends its window at the feed's watermark, the end of the last finished hour, so it never
 shows an hour that could still change. Each weekday and hour cell pools the headways of every week in the window

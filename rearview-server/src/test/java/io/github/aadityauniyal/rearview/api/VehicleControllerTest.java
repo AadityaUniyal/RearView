@@ -8,6 +8,7 @@ import io.github.aadityauniyal.rearview.core.MemoryPingStore;
 import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,8 +41,8 @@ class VehicleControllerTest {
         api = new Api(port);
         pings = new MemoryPingStore();
         StaticGtfs gtfs = TimetableControllerTest.city();
-        cities.add(new City("test-city", "Test City", FEED, () -> gtfs, pings,
-                new MemoryReliabilityStore()));
+        cities.add(new City("test-city", "Test City", FEED, () -> gtfs, pings, new MemoryReliabilityStore(),
+                new LatestPositions(FEED)));
     }
 
     @AfterEach

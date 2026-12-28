@@ -11,6 +11,7 @@ import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.gtfs.Stop;
 import io.github.aadityauniyal.rearview.gtfs.StopTime;
 import io.github.aadityauniyal.rearview.gtfs.Trip;
+import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -132,7 +133,8 @@ class TimetableControllerTest {
     }
 
     private City namedCity(String slug, String name, int feed) {
-        return new City(slug, name, feed, timetable::get, new MemoryPingStore(), new MemoryReliabilityStore());
+        return new City(slug, name, feed, timetable::get, new MemoryPingStore(), new MemoryReliabilityStore(),
+                new LatestPositions(feed));
     }
 
     @Test

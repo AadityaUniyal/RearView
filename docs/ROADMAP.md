@@ -126,7 +126,7 @@ has feeds for.
 - [x] Routes and stops endpoints
 - [x] Reliability endpoint
 - [x] Vehicle track endpoint
-- [ ] Live endpoint
+- [x] Live endpoint
 - [ ] Engine stats endpoint
 - [ ] Every public endpoint scoped to a city
 - [ ] Admin sign-in: the first admin is created at first start, passwords use a slow hash, sessions expire

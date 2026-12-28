@@ -8,6 +8,7 @@ import io.github.aadityauniyal.rearview.core.MemoryPingStore;
 import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.WaitStats;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -45,7 +46,8 @@ class ReliabilityControllerTest {
         api = new Api(port);
         store = new MemoryReliabilityStore();
         StaticGtfs gtfs = TimetableControllerTest.city().withTimezone(DELHI);
-        cities.add(new City("test-city", "Test City", FEED, () -> gtfs, new MemoryPingStore(), store));
+        cities.add(new City("test-city", "Test City", FEED, () -> gtfs, new MemoryPingStore(), store,
+                new LatestPositions(FEED)));
     }
 
     @AfterEach

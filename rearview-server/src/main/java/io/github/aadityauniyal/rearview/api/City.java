@@ -4,6 +4,7 @@ import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.PingStore;
 import io.github.aadityauniyal.rearview.core.ReliabilityStore;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -18,9 +19,10 @@ import java.util.regex.Pattern;
  * @param timetable   its current static GTFS, which can be swapped when the publisher updates it
  * @param pings       where its pings are stored
  * @param reliability where its arrivals and hourly summaries are stored
+ * @param live        each vehicle's latest ping, kept up to date by its ingest
  */
 public record City(String slug, String name, int feed, Supplier<StaticGtfs> timetable, PingStore pings,
-        ReliabilityStore reliability) {
+        ReliabilityStore reliability, LatestPositions live) {
 
     private static final Pattern SLUG = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -30,6 +32,7 @@ public record City(String slug, String name, int feed, Supplier<StaticGtfs> time
         Objects.requireNonNull(timetable, "timetable");
         Objects.requireNonNull(pings, "pings");
         Objects.requireNonNull(reliability, "reliability");
+        Objects.requireNonNull(live, "live");
         if (slug.length() > 40 || !SLUG.matcher(slug).matches()) {
             throw new IllegalArgumentException("a city's short name is lower-case letters, digits and single "
                     + "hyphens, at most 40 characters: " + slug);

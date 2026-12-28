@@ -96,9 +96,21 @@ public class VehicleController {
     static Point point(Ping ping) {
         return new Point(Instant.ofEpochMilli(ping.timestampMillis()).toString(),
                 Instant.ofEpochMilli(ping.receivedAtMillis()).toString(), ping.timestampFromHeader(),
-                ping.latitudeE6() / 1e6, ping.longitudeE6() / 1e6,
-                ping.bearingCentidegrees() == Ping.NONE ? null : ping.bearingCentidegrees() / 100.0,
-                ping.speedCmPerSecond() == Ping.NONE ? null : ping.speedCmPerSecond() / 100.0,
-                ping.routeId().isEmpty() ? null : ping.routeId(), ping.tripId().isEmpty() ? null : ping.tripId());
+                ping.latitudeE6() / 1e6, ping.longitudeE6() / 1e6, bearing(ping), speed(ping), orNull(ping.routeId()),
+                orNull(ping.tripId()));
+    }
+
+    /** Degrees clockwise from north, or null if the vehicle gave none. */
+    static Double bearing(Ping ping) {
+        return ping.bearingCentidegrees() == Ping.NONE ? null : ping.bearingCentidegrees() / 100.0;
+    }
+
+    /** Metres per second, or null if the vehicle gave none. */
+    static Double speed(Ping ping) {
+        return ping.speedCmPerSecond() == Ping.NONE ? null : ping.speedCmPerSecond() / 100.0;
+    }
+
+    static String orNull(String id) {
+        return id.isEmpty() ? null : id;
     }
 }

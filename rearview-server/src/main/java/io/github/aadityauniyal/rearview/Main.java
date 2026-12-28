@@ -17,16 +17,19 @@ import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.health.FeedHealth;
 import io.github.aadityauniyal.rearview.health.FeedHealthMeter;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
+import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import io.github.aadityauniyal.rearview.ingest.Replayer;
 import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
 import io.github.aadityauniyal.rearview.reliability.SimulatedHistory;
 import io.github.aadityauniyal.rearview.poll.FeedPoller;
 import io.github.aadityauniyal.rearview.poll.PollingService;
+import io.github.aadityauniyal.rearview.poll.SimulatedCitySource;
 import io.github.aadityauniyal.rearview.poll.SimulatedFeedSource;
 import io.github.aadityauniyal.rearview.poll.SnapshotListener;
 import io.github.aadityauniyal.rearview.record.RecordingReader;
 import io.github.aadityauniyal.rearview.record.SnapshotRecorder;
 import io.github.aadityauniyal.rearview.sim.FeedSimulator;
+import io.github.aadityauniyal.rearview.sim.SimulatedDays;
 import io.github.aadityauniyal.rearview.sim.SimulationOptions;
 import io.github.aadityauniyal.rearview.sim.SyntheticCity;
 import java.io.IOException;
@@ -45,6 +48,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ContextClosedEvent;
 
 /**
  * Command line entry point: the web server, and tools for working with feeds and recordings.
@@ -52,8 +56,9 @@ import org.springframework.context.ConfigurableApplicationContext;
  * <pre>
  * serve           [--port N] [--simulated] [--seed N] [--days N]
  *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080. With
- *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed, with the last
- *     --days days (2 unless given, at most 28) already run through ingest and reliability.
+ *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed: its last --days
+ *     days (2 unless given, at most 28) are run through ingest and reliability first, and then its feed is
+ *     polled on the wall clock while the server runs.
  * simulate        [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H]
  *                 [--poll-seconds S] [--clean] [--record DIR]
  *     Polls a simulated city's feed in simulated time, as fast as it can, and prints its health.
@@ -73,6 +78,7 @@ public final class Main {
 
     static final String SIMULATED_FEED = "simulated";
     static final String SIMULATED_CITY = "sim";
+    static final int SIMULATED_FEED_NUMBER = 1;
     static final int MAX_SIMULATED_DAYS = 28;
     private static final ZoneId SIMULATED_ZONE = ZoneId.of("Asia/Kolkata");
 
@@ -131,22 +137,57 @@ public final class Main {
         try {
             ConfigurableApplicationContext context = RearViewApplication.start(port);
             if (simulated.isPresent()) {
-                StaticGtfs gtfs = simulated.get();
-                PingStore pings = new MemoryPingStore();
-                ReliabilityStore reliability = new MemoryReliabilityStore();
-                LocalDate yesterday = LocalDate.now(SIMULATED_ZONE).minusDays(1);
-                err.println("simulating " + days + " day(s) of the simulated city up to " + yesterday);
-                SimulatedHistory.Result made = SimulatedHistory.run(gtfs, 1, days, yesterday, seed, pings,
-                        reliability);
-                err.println("simulated " + made.hours() + " hours; serving city \"" + SIMULATED_CITY + "\"");
-                context.getBean(Cities.class)
-                        .add(new City(SIMULATED_CITY, "Simulated city", 1, () -> gtfs, pings, reliability));
+                serveSimulatedCity(context, simulated.get(), days, seed, err);
             }
             return 0;
         } catch (RuntimeException | IOException e) {
             err.println("failed to start the server: " + e.getMessage());
             return 1;
         }
+    }
+
+    /**
+     * Fills the simulated city's last days of history, then polls it on the wall clock for as long as the server
+     * runs, so its history, its buses' tracks and its live view all have something to show.
+     */
+    private static void serveSimulatedCity(ConfigurableApplicationContext context, StaticGtfs gtfs, int days,
+            long seed, PrintStream err) throws IOException {
+        SimulatedDays simulated = new SimulatedDays(gtfs, seed);
+        Clock wall = Clock.systemUTC();
+        LatestPositions live = new LatestPositions(SIMULATED_FEED_NUMBER);
+        PingStore pings = live.watching(new MemoryPingStore());
+        ReliabilityStore reliability = new MemoryReliabilityStore();
+        LocalDate lastDay = simulated.serviceDayAt(wall.instant()).minusDays(1);
+        err.println("simulating " + days + " day(s) of the simulated city up to " + lastDay);
+        SimulatedHistory.Result made = SimulatedHistory.run(gtfs, SIMULATED_FEED_NUMBER, days, lastDay, seed, pings,
+                reliability);
+        err.println("simulated " + made.hours() + " hours; serving city \"" + SIMULATED_CITY + "\"");
+
+        Ingester ingester = new Ingester(pings, SIMULATED_FEED_NUMBER);
+        SnapshotListener listener = new SnapshotListener() {
+            @Override
+            public void onSnapshot(Feed feed, Instant fetchedAt, byte[] bytes) {
+                try {
+                    ingester.ingest(fetchedAt, bytes);
+                } catch (IOException | RuntimeException e) {
+                    err.println("could not store a simulated snapshot: " + e.getMessage());
+                }
+            }
+
+            @Override
+            public void onFailure(Feed feed, Instant failedAt, Exception error) {
+                err.println("simulated poll failed: " + error.getMessage());
+            }
+        };
+        PollingService polling = new PollingService(1, wall);
+        context.addApplicationListener(event -> {
+            if (event instanceof ContextClosedEvent) {
+                polling.close();
+            }
+        });
+        context.getBean(Cities.class).add(new City(SIMULATED_CITY, "Simulated city", SIMULATED_FEED_NUMBER,
+                () -> gtfs, pings, reliability, live));
+        polling.start(new FeedPoller(simulatedFeed(), new SimulatedCitySource(simulated, wall), listener, wall));
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
