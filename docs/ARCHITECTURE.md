@@ -427,7 +427,15 @@ before each build, because bundlers move MapLibre's module away from the worker 
   and stop go in the address (`?way=1&stop=...`) so a view can be shared. Route and stop ids go in paths encoded,
   and the server lets an encoded slash through (`534%2FA`) so an id holding one stays one id; Spring matches and
   decodes paths segment by segment, so this cannot join or split a path around the admin guard, which a test checks.
-- **Route and stop:** a weekday × hour heatmap of typical and worst-case wait at the chosen stop.
+- **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
+  last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
+  Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for
+  longer; the shades are steps of a checked ramp whose lightness rises visibly at each step and whose lightest
+  still stands out from the card. Five, not more, because one hue cannot keep more steps apart at a glance. An
+  hour with nothing measured is an outline, never a shade, so it cannot pass for a short wait. Hovering or
+  tapping a cell shows its figures (typical and worst-week wait, longest gap, against the timetable, buses seen
+  and in how many of the weeks), and the same figures are in a table for screen readers and anyone who cannot
+  tell the shades apart.
 - **Replay:** a time slider that plays back the buses on a route.
 - **Live:** current positions, shown only as context.
 - **Under the hood:** Sediment's levels, compactions and amplification, updating live.

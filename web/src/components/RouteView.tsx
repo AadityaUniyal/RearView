@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, directions as loadDirections, routes as loadRoutes, type Direction, type Route } from "../lib/api";
 import { directionIndex, directionName, routeDetail, routeLine, stopPoints, stopsBounds } from "../lib/routes";
 import MapView from "./MapView";
+import WaitHeatmap from "./WaitHeatmap";
 
 type State =
   | { kind: "loading" }
@@ -154,6 +155,10 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
               <>
                 <h2>{chosen ? chosen.name : "Pick a stop"}</h2>
                 {!chosen && <p className="muted small">Choose where you would wait, here or on the map.</p>}
+                {chosen && (
+                  <WaitHeatmap city={city} routeId={routeId} stopId={chosen.id} directionId={direction.directionId} />
+                )}
+                {chosen && <h2>Other stops</h2>}
                 <ol className="stops">
                   {direction.stops.map((s) => (
                     <li key={s.id}>

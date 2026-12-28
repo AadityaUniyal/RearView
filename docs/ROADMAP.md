@@ -141,7 +141,7 @@ has feeds for.
 - [x] Next.js app with the MapLibre map
 - [x] City picker
 - [x] Route and stop picker
-- [ ] Reliability heatmap
+- [x] Reliability heatmap
 - [ ] Replay page
 - [ ] Live context layer
 - [ ] Under the hood page

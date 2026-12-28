@@ -99,3 +99,9 @@ export function fromSegment(value: string): string {
     return value;
   }
 }
+
+export async function reliability(city: string, route: string, stop: string, weeks: number, init?: RequestInit,
+    fetchImpl?: typeof fetch): Promise<import("./reliability").Reliability> {
+  const path = `/api/cities/${segment(city)}/routes/${segment(route)}/stops/${segment(stop)}/reliability?weeks=${weeks}`;
+  return getJson(path, init, fetchImpl);
+}
