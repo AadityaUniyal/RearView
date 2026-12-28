@@ -4,8 +4,11 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, directions as loadDirections, routes as loadRoutes, type Direction, type Route } from "../lib/api";
+import {
+  ApiError, cities as loadCities, directions as loadDirections, routes as loadRoutes, type Direction, type Route,
+} from "../lib/api";
 import { directionIndex, directionName, routeDetail, routeLine, stopPoints, stopsBounds } from "../lib/routes";
+import LiveLayer from "./LiveLayer";
 import MapView from "./MapView";
 import WaitHeatmap from "./WaitHeatmap";
 
@@ -13,7 +16,7 @@ type State =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
   | { kind: "missing" }
-  | { kind: "ready"; route: Route; directions: Direction[] };
+  | { kind: "ready"; route: Route; directions: Direction[]; zone: string };
 
 /** One route: its stops in each direction, on the map and as a list, with one stop chosen. */
 export default function RouteView({ city, routeId }: { city: string; routeId: string }) {
@@ -23,14 +26,17 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const map = useRef<MapLibreMap | null>(null);
+  const [shownMap, setShownMap] = useState<MapLibreMap | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
     setState({ kind: "loading" });
-    Promise.all([loadRoutes(city, { signal: abort.signal }), loadDirections(city, routeId, { signal: abort.signal })])
-      .then(([all, directions]) => {
+    Promise.all([loadRoutes(city, { signal: abort.signal }), loadDirections(city, routeId, { signal: abort.signal }),
+      loadCities({ signal: abort.signal })])
+      .then(([all, directions, places]) => {
         const route = all.find((r) => r.id === routeId);
-        setState(route ? { kind: "ready", route, directions } : { kind: "missing" });
+        const zone = places.find((c) => c.slug === city)?.timezone ?? "UTC";
+        setState(route ? { kind: "ready", route, directions, zone } : { kind: "missing" });
       })
       .catch((e: unknown) => {
         if (abort.signal.aborted) {
@@ -109,6 +115,7 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
     });
     m.on("mouseenter", "route-stops", () => (m.getCanvas().style.cursor = "pointer"));
     m.on("mouseleave", "route-stops", () => (m.getCanvas().style.cursor = ""));
+    setShownMap(m);
   }, []);
 
   const cityHref = `/city/${encodeURIComponent(city)}`;
@@ -139,6 +146,7 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
           <>
             <h1>Route {ready.route.name}</h1>
             {routeDetail(ready.route) && <p className="muted">{routeDetail(ready.route)}</p>}
+            <LiveLayer map={shownMap} city={city} routeId={routeId} zone={ready.zone} />
             <p>
               <Link href={`${pathname}/replay`} className="action">
                 Replay its buses

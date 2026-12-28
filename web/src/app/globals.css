@@ -512,3 +512,27 @@ button {
   gap: 12px;
   margin: 8px 0;
 }
+
+/* Live positions: a switch and a line saying what they are. */
+.live {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+
+.live-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.live-switch input {
+  accent-color: var(--ink);
+}
+
+.live p {
+  margin: 6px 0 0;
+}

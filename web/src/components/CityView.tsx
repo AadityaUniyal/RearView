@@ -1,9 +1,11 @@
 "use client";
 
+import type { Map as MapLibreMap } from "maplibre-gl";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, cities as loadCities, type City } from "../lib/api";
 import { boundsOf, routeCount } from "../lib/cities";
+import LiveLayer from "./LiveLayer";
 import MapView from "./MapView";
 import RoutePicker from "./RoutePicker";
 
@@ -16,6 +18,7 @@ type State =
 /** One city: its map, and from there its routes. */
 export default function CityView({ slug }: { slug: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [map, setMap] = useState<MapLibreMap | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
     setState({ kind: "loading" });
@@ -40,7 +43,8 @@ export default function CityView({ slug }: { slug: string }) {
   const city = state.kind === "ready" ? state.city : null;
   return (
     <div className="map-page">
-      <MapView panel label={city ? `Map of ${city.name}` : "Map"} bounds={(city && boundsOf(city)) ?? undefined} />
+      <MapView panel label={city ? `Map of ${city.name}` : "Map"} bounds={(city && boundsOf(city)) ?? undefined}
+        onReady={setMap} />
       <aside className="panel" aria-live="polite">
         <Link href="/" className="back">
           All cities
@@ -66,6 +70,7 @@ export default function CityView({ slug }: { slug: string }) {
             <p className="muted">
               {routeCount(city.routes)} · hours in {city.timezone.replace(/_/g, " ")} time
             </p>
+            <LiveLayer map={map} city={city.slug} routeId={null} zone={city.timezone} />
             <RoutePicker city={city.slug} />
           </>
         )}

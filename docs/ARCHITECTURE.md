@@ -441,7 +441,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   that plays at 10 to 120 times real speed. Between two pings a bus moves in a straight line; across a gap of more
   than two minutes it is left off the map, because the feed lost it and a drawn path would be invented. The
   route's pings come from the route index the ping stores already keep, so one read serves every bus.
-- **Live:** current positions, shown only as context.
+- **Live:** on a city's and a route's map, every bus that reported its position in the last five minutes, asked
+  for again every 15 seconds while the page is in view and not at all while it is hidden. A position over a
+  minute and a half old is drawn faded. A switch hides them, and the page says they are context only: no figure
+  shown anywhere is taken from them.
 - **Under the hood:** Sediment's levels, compactions and amplification, updating live.
 
 ### Deployment

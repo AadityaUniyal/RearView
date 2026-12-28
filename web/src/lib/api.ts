@@ -111,3 +111,9 @@ export async function replay(city: string, route: string, from: string, to: stri
   const query = new URLSearchParams({ from, to }).toString();
   return getJson(`/api/cities/${segment(city)}/routes/${segment(route)}/replay?${query}`, init, fetchImpl);
 }
+
+export async function live(city: string, route: string | null, init?: RequestInit, fetchImpl?: typeof fetch):
+    Promise<import("./live").Live> {
+  const query = route === null ? "" : `?${new URLSearchParams({ route })}`;
+  return getJson(`/api/cities/${segment(city)}/live${query}`, init, fetchImpl);
+}

@@ -143,7 +143,7 @@ has feeds for.
 - [x] Route and stop picker
 - [x] Reliability heatmap
 - [x] Replay page
-- [ ] Live context layer
+- [x] Live context layer
 - [ ] Under the hood page
 - [ ] Admin pages: feed list, add and edit form with a connection test, feed health report
 - [ ] Each city's pages credit its feed's publisher as the licence asks, and state that RearView is unofficial
