@@ -105,3 +105,9 @@ export async function reliability(city: string, route: string, stop: string, wee
   const path = `/api/cities/${segment(city)}/routes/${segment(route)}/stops/${segment(stop)}/reliability?weeks=${weeks}`;
   return getJson(path, init, fetchImpl);
 }
+
+export async function replay(city: string, route: string, from: string, to: string, init?: RequestInit,
+    fetchImpl?: typeof fetch): Promise<import("./replay").Replay> {
+  const query = new URLSearchParams({ from, to }).toString();
+  return getJson(`/api/cities/${segment(city)}/routes/${segment(route)}/replay?${query}`, init, fetchImpl);
+}

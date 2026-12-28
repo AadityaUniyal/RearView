@@ -6,7 +6,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -61,17 +60,9 @@ public class VehicleController {
         if (vehicleId.getBytes(StandardCharsets.UTF_8).length > Ping.MAX_ID_BYTES) {
             throw new BadRequestException("vehicle id is too long");
         }
-        Instant from = time("from", fromText);
-        Instant to = time("to", toText);
-        if (!to.isAfter(from)) {
-            throw new BadRequestException("to must be after from");
-        }
-        if (Duration.between(from, to).compareTo(MAX_SPAN) > 0) {
-            throw new BadRequestException("from and to must be at most 24 hours apart");
-        }
-        if (from.toEpochMilli() < 0) {
-            throw new BadRequestException("from must not be before 1970");
-        }
+        TimeSpan span = TimeSpan.parse(fromText, toText, MAX_SPAN);
+        Instant from = span.from();
+        Instant to = span.to();
         List<Ping> pings;
         try {
             pings = city.pings().vehicleTrack(city.feed(), vehicleId, from.toEpochMilli(), to.toEpochMilli(),
@@ -83,14 +74,6 @@ public class VehicleController {
         List<Point> points = (truncated ? pings.subList(0, MAX_POINTS) : pings).stream()
                 .map(VehicleController::point).toList();
         return new TrackView(slug, vehicleId, from.toString(), to.toString(), truncated, points);
-    }
-
-    private static Instant time(String name, String text) {
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException e) {
-            throw new BadRequestException(name + " must be a time such as 2026-12-21T08:00:00Z");
-        }
     }
 
     static Point point(Ping ping) {

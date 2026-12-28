@@ -142,7 +142,7 @@ has feeds for.
 - [x] City picker
 - [x] Route and stop picker
 - [x] Reliability heatmap
-- [ ] Replay page
+- [x] Replay page
 - [ ] Live context layer
 - [ ] Under the hood page
 - [ ] Admin pages: feed list, add and edit form with a connection test, feed health report

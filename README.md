@@ -55,6 +55,7 @@ curl localhost:8080/api/cities/sim/routes
 curl localhost:8080/api/cities/sim/routes/R1/stops
 curl localhost:8080/api/cities/sim/routes/R1/stops/R1-S6/reliability?weeks=1
 curl "localhost:8080/api/cities/sim/vehicles/SIM-0001/track?from=2026-12-27T02:30:00Z&to=2026-12-27T03:30:00Z"
+curl "localhost:8080/api/cities/sim/routes/R1/replay?from=2026-12-27T02:30:00Z&to=2026-12-27T04:30:00Z"
 curl localhost:8080/api/cities/sim/live?route=R1
 curl localhost:8080/api/engine/stats
 ```

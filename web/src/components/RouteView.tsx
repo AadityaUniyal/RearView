@@ -139,6 +139,11 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
           <>
             <h1>Route {ready.route.name}</h1>
             {routeDetail(ready.route) && <p className="muted">{routeDetail(ready.route)}</p>}
+            <p>
+              <Link href={`${pathname}/replay`} className="action">
+                Replay its buses
+              </Link>
+            </p>
             {ready.directions.length === 0 && <p className="muted">No trip in the timetable runs this route.</p>}
             {ready.directions.length > 1 && (
               <div className="ways" role="group" aria-label="Direction">

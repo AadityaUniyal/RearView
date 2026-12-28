@@ -312,6 +312,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's pings, oldest first, for replay: ISO-8601 times at most 24 hours apart, at most 17,280 points with `truncated` set when there were more |
+| `GET /api/cities/{city}/routes/{id}/replay?from=&to=` | every bus seen on a route, each with its points oldest first, for playback: ISO-8601 times at most 3 hours apart, at most 17,280 points with `truncated` set when there were more |
 | `GET /api/cities/{city}/live?route=` | each bus's latest position from the last five minutes, as context only, optionally for one route |
 | `GET /api/engine/stats` | Sediment's counters since it was opened: files and bytes per level, bytes written by the log, flushes and compactions, write and space amplification, write stalls, and lookups the Bloom filters saved |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
@@ -436,7 +437,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   tapping a cell shows its figures (typical and worst-week wait, longest gap, against the timetable, buses seen
   and in how many of the weeks), and the same figures are in a table for screen readers and anyone who cannot
   tell the shades apart.
-- **Replay:** a time slider that plays back the buses on a route.
+- **Replay:** a route's buses over two hours of a chosen day and hour, in the city's own time, on a time slider
+  that plays at 10 to 120 times real speed. Between two pings a bus moves in a straight line; across a gap of more
+  than two minutes it is left off the map, because the feed lost it and a drawn path would be invented. The
+  route's pings come from the route index the ping stores already keep, so one read serves every bus.
 - **Live:** current positions, shown only as context.
 - **Under the hood:** Sediment's levels, compactions and amplification, updating live.
 
