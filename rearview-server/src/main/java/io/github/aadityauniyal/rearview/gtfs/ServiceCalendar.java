@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -61,6 +62,17 @@ public final class ServiceCalendar {
     /** Whether this is the every-day assumption rather than a calendar the feed gave. */
     public boolean isAssumed() {
         return everyDay;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof ServiceCalendar that && everyDay == that.everyDay && weekly.equals(that.weekly)
+                && exceptions.equals(that.exceptions);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(weekly, exceptions, everyDay);
     }
 
     public static final class Builder {

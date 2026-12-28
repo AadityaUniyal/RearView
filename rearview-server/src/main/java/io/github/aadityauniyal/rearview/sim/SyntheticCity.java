@@ -1,14 +1,19 @@
 package io.github.aadityauniyal.rearview.sim;
 
 import io.github.aadityauniyal.rearview.gtfs.Route;
+import io.github.aadityauniyal.rearview.gtfs.ServiceCalendar;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.gtfs.Stop;
 import io.github.aadityauniyal.rearview.gtfs.StopTime;
 import io.github.aadityauniyal.rearview.gtfs.Trip;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SplittableRandom;
 
 /**
@@ -78,7 +83,10 @@ public final class SyntheticCity {
                 }
             }
         }
-        return new StaticGtfs(routeMap, stops, trips, stopTimes, Map.of());
+        ServiceCalendar.Builder calendar = ServiceCalendar.builder();
+        calendar.weekly("DAILY", EnumSet.allOf(DayOfWeek.class), LocalDate.of(2000, 1, 1), LocalDate.of(2099, 12, 31));
+        // No time zone: the caller says where the city is with withTimezone, as the simulator is told its day.
+        return new StaticGtfs(routeMap, stops, trips, stopTimes, Map.of(), Optional.empty(), calendar.build());
     }
 
     private static List<StopTime> schedule(List<Stop> order, int start) {

@@ -1,7 +1,6 @@
 package io.github.aadityauniyal.rearview.sim;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZoneId;
 
 /**
@@ -49,8 +48,7 @@ public record SimulationOptions(
 
     /** Midnight of a service date in a zone, as GTFS counts it, in POSIX seconds. */
     public static long serviceDay(LocalDate date, ZoneId zone) {
-        // GTFS counts from "noon minus 12 hours", which differs from midnight only on daylight saving days.
-        return date.atTime(LocalTime.NOON).atZone(zone).toEpochSecond() - 12 * 3600;
+        return io.github.aadityauniyal.rearview.gtfs.ServiceDay.start(date, zone).getEpochSecond();
     }
 
     /** A feed with no faults: every report arrives, on time, complete. */

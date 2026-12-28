@@ -84,9 +84,8 @@ public final class ArrivalDetector {
                 continue;
             }
             StopTime stop = stops.get(found);
-            out.add(new StopArrival(feed, trip.routeId(), trip.directionId() == 0 || trip.directionId() == 1
-                    ? trip.directionId() : Ping.NONE, stop.stopId(), stop.sequence(), tripId, ping.vehicleId(),
-                    ping.timestampMillis()));
+            out.add(new StopArrival(feed, trip.routeId(), trip.directionId(), stop.stopId(), stop.sequence(), tripId,
+                    ping.vehicleId(), ping.timestampMillis()));
             matched = found;
             matchedAt = ping.timestampMillis();
         }
