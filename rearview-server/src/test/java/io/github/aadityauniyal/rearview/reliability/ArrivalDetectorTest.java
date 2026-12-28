@@ -65,7 +65,7 @@ class ArrivalDetectorTest {
     }
 
     private static List<String> stopsAndSeconds(List<StopArrival> arrivals) {
-        return arrivals.stream().map(a -> a.stopId() + "@" + (a.arrivalMillis() - T0) / 1000).toList();
+        return arrivals.stream().map(a -> a.stopId() + "@" + Math.round((a.arrivalMillis() - T0) / 1000.0)).toList();
     }
 
     private final ArrivalDetector detector = new ArrivalDetector(city(), ArrivalDetector.DEFAULT_RADIUS_METRES);
@@ -85,12 +85,53 @@ class ArrivalDetectorTest {
     }
 
     @Test
-    void aDwellIsOneArrivalAndAMissedStopIsLeftOutNotGuessed() {
+    void aDwellIsOneArrivalAndAPassedStopIsInterpolated() {
         List<Ping> track = List.of(ping("L-1", 0, 0, 0), ping("L-1", 10, 2, 0), ping("L-1", 20, 5, 0),
                 ping("L-1", 100, 400, 0),
-                ping("L-1", 250, 1000, 0), // passed S2 between pings
+                ping("L-1", 250, 1000, 0), // passed S2, at 800 m, between pings
                 ping("L-1", 300, 1200, 0));
-        assertEquals(List.of("S0@0", "S1@100", "S3@300"), stopsAndSeconds(detector.detect(1, track)));
+        List<StopArrival> arrivals = detector.detect(1, track);
+        // 400 m of the 600 m between the pings at 100 s and 250 s: two thirds of 150 s.
+        assertEquals(List.of("S0@0", "S1@100", "S2@200", "S3@300"), stopsAndSeconds(arrivals));
+        assertEquals(List.of(false, false, true, false), arrivals.stream().map(StopArrival::interpolated).toList());
+        StopArrival s2 = arrivals.get(2);
+        assertEquals(200_000, s2.arrivalMillis() - T0, 5);
+        assertEquals(new StopArrival(1, "L", 0, "S2", 3, "L-1", "BUS-1", s2.arrivalMillis(), true), s2);
+    }
+
+    @Test
+    void severalPassedStopsTakeTheirTimesFromThePingsEitherSide() {
+        // Matched at S0, then pings at 500 m and 1150 m, then matched at S4: S1 lies between the first two pings
+        // that are on the route, S2 and S3 between the next two. The ping 300 m off the road is not used.
+        List<Ping> track = List.of(ping("L-1", 0, 0, 0), ping("L-1", 40, 200, 300), ping("L-1", 50, 500, 0),
+                ping("L-1", 115, 1150, 0), ping("L-1", 160, 1600, 0));
+        List<StopArrival> arrivals = detector.detect(1, track);
+        assertEquals(List.of("S0@0", "S1@40", "S2@80", "S3@120", "S4@160"), stopsAndSeconds(arrivals));
+        assertEquals(List.of(false, true, true, true, false),
+                arrivals.stream().map(StopArrival::interpolated).toList());
+    }
+
+    @Test
+    void aStopIsLeftOutWhenThePingsAroundItAreTooFarApartOrItComesBeforeTheFirstMatch() {
+        long gap = ArrivalDetector.MAX_FILL_GAP_MILLIS / 1000;
+        List<Ping> slow = List.of(ping("L-1", 0, 400, 0), ping("L-1", gap + 1, 1200, 0));
+        assertEquals(List.of("S1@0", "S3@" + (gap + 1)), stopsAndSeconds(detector.detect(1, slow)));
+        List<Ping> justInTime = List.of(ping("L-1", 0, 400, 0), ping("L-1", gap, 1200, 0));
+        assertEquals(List.of("S1@0", "S2@" + gap / 2, "S3@" + gap), stopsAndSeconds(detector.detect(1, justInTime)));
+        // The first ping is already past S0 and S1: nothing shows where the bus was before it.
+        List<Ping> lateStart = List.of(ping("L-1", 0, 500, 0), ping("L-1", 75, 800, 0));
+        assertEquals(List.of("S2@75"), stopsAndSeconds(detector.detect(1, lateStart)));
+    }
+
+    @Test
+    void aPassedStopOnTheWayBackIsPlacedOnTheReturnLeg() {
+        // B-S3 at (400, 20) is passed between pings at (500, 15) and (300, 20), on the way back from B-S2.
+        List<Ping> track = List.of(ping("B-1", 0, 0, 0), ping("B-1", 100, 400, 0), ping("B-1", 200, 800, 0),
+                ping("B-1", 290, 500, 15), ping("B-1", 330, 300, 20), ping("B-1", 400, 0, 20));
+        List<StopArrival> arrivals = detector.detect(1, track);
+        assertEquals(List.of("B-S0@0", "B-S1@100", "B-S2@200", "B-S3@310", "B-S4@400"),
+                stopsAndSeconds(arrivals));
+        assertEquals(true, arrivals.get(3).interpolated());
     }
 
     @Test

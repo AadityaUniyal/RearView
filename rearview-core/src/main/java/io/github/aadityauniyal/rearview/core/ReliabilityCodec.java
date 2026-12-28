@@ -12,7 +12,8 @@ import java.util.Optional;
  * without rewriting history.
  *
  * <pre>
- * arrival   version 1, direction i8, stop sequence i32, trip (u16 length + UTF-8)
+ * arrival   version 2, flags u8 (bit 0: interpolated), direction i8, stop sequence i32, trip (u16 length + UTF-8)
+ *           version 1 had no flags byte and is read as seen directly
  * summary   version 1, arrivals i32, actual (4 x i64), has scheduled u8, scheduled (4 x i64) if it has
  * manifest  version 1, count i32, then per group: route, stop (u16 length + UTF-8 each), direction i8
  * </pre>
@@ -20,6 +21,8 @@ import java.util.Optional;
 public final class ReliabilityCodec {
 
     private static final byte VERSION = 1;
+    private static final byte ARRIVAL_VERSION = 2;
+    private static final byte INTERPOLATED = 1;
 
     private ReliabilityCodec() {
     }
@@ -30,17 +33,29 @@ public final class ReliabilityCodec {
 
     public static byte[] encodeArrival(StopArrival arrival) {
         byte[] trip = arrival.tripId().getBytes(StandardCharsets.UTF_8);
-        ByteBuffer out = ByteBuffer.allocate(1 + 1 + 4 + 2 + trip.length);
-        out.put(VERSION).put((byte) arrival.directionId()).putInt(arrival.stopSequence());
+        ByteBuffer out = ByteBuffer.allocate(1 + 1 + 1 + 4 + 2 + trip.length);
+        out.put(ARRIVAL_VERSION).put(arrival.interpolated() ? INTERPOLATED : 0)
+                .put((byte) arrival.directionId()).putInt(arrival.stopSequence());
         putId(out, trip);
         return out.array();
     }
 
     public static StopArrival decodeArrival(Keys.ArrivalKey key, byte[] value) {
-        ByteBuffer in = open(value);
+        if (value.length == 0 || (value[0] != VERSION && value[0] != ARRIVAL_VERSION)) {
+            throw new IllegalArgumentException("unknown value version " + (value.length == 0 ? "(empty)" : value[0]));
+        }
+        ByteBuffer in = ByteBuffer.wrap(value);
         try {
+            boolean interpolated = false;
+            if (in.get() == ARRIVAL_VERSION) {
+                byte flags = in.get();
+                if ((flags & ~INTERPOLATED) != 0) {
+                    throw new IllegalArgumentException("unknown arrival flags " + flags);
+                }
+                interpolated = flags == INTERPOLATED;
+            }
             StopArrival arrival = new StopArrival(key.feed(), key.routeId(), in.get(), key.stopId(), in.getInt(),
-                    id(in), key.vehicleId(), key.arrivalMillis());
+                    id(in), key.vehicleId(), key.arrivalMillis(), interpolated);
             end(in);
             return arrival;
         } catch (BufferUnderflowException e) {

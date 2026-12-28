@@ -8,9 +8,16 @@ import java.util.Objects;
  * @param directionId   0 or 1 as the static GTFS gives it, or {@link Ping#NONE}
  * @param stopSequence  the stop's place in the trip, from stop_times.txt, which tells apart two visits to one stop
  * @param arrivalMillis when the bus was first seen at the stop, by the vehicle's clock, in ms since 1970
+ * @param interpolated  true when no ping was near the stop and the time was estimated from the pings either side
  */
 public record StopArrival(int feed, String routeId, int directionId, String stopId, int stopSequence, String tripId,
-        String vehicleId, long arrivalMillis) {
+        String vehicleId, long arrivalMillis, boolean interpolated) {
+
+    /** An arrival seen directly: a ping near the stop. */
+    public StopArrival(int feed, String routeId, int directionId, String stopId, int stopSequence, String tripId,
+            String vehicleId, long arrivalMillis) {
+        this(feed, routeId, directionId, stopId, stopSequence, tripId, vehicleId, arrivalMillis, false);
+    }
 
     public StopArrival {
         Objects.requireNonNull(routeId, "routeId");

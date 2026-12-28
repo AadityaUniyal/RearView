@@ -59,8 +59,10 @@ public abstract class ReliabilityStoreContract {
         int n = random.nextInt(6);
         int[] directions = {0, 1, Ping.NONE};
         for (int i = 0; i < n; i++) {
-            arrivals.add(arrival(ROUTES[random.nextInt(2)], STOPS[random.nextInt(3)],
-                    hour + random.nextInt(4) * 900_000L, "v" + random.nextInt(4), directions[random.nextInt(3)]));
+            StopArrival a = arrival(ROUTES[random.nextInt(2)], STOPS[random.nextInt(3)],
+                    hour + random.nextInt(4) * 900_000L, "v" + random.nextInt(4), directions[random.nextInt(3)]);
+            arrivals.add(random.nextBoolean() ? a : new StopArrival(a.feed(), a.routeId(), a.directionId(),
+                    a.stopId(), a.stopSequence(), a.tripId(), a.vehicleId(), a.arrivalMillis(), true));
         }
         return arrivals;
     }
@@ -74,6 +76,16 @@ public abstract class ReliabilityStoreContract {
                     directions[random.nextInt(3)], random.nextInt(5)));
         }
         return summaries;
+    }
+
+    @Test
+    public void keepsWhetherAnArrivalWasInterpolated() throws IOException {
+        try (ReliabilityStore store = open()) {
+            StopArrival seen = arrival("R", "A", 3 * H + 100, "a", 0);
+            StopArrival estimated = new StopArrival(1, "R", 0, "A", 5, "R-b", "b", 3 * H + 200, true);
+            store.finishHour(1, 3 * H, List.of(seen, estimated), List.of());
+            assertEquals(List.of(seen, estimated), store.arrivals(1, "R", "A", 0, 10 * H));
+        }
     }
 
     @Test

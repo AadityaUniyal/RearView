@@ -59,13 +59,15 @@ public final class ArrivalCheck {
      * @param withoutTripId       true arrivals of buses that never reported their trip, which cannot be detected
      * @param timingError         detected minus true arrival time, in seconds
      * @param absoluteTimingError its size, in seconds
+     * @param interpolated        matched arrivals that were filled in between pings rather than seen at the stop
+     * @param interpolatedError   the size of their timing error, in seconds
      * @param waitError           per route, direction, stop and hour: detected average wait over true, minus 1
      * @param pooledDetected      every hour's headways together, as detected
      * @param pooledTrue          the same from the true arrivals
      */
     public record Report(int trueArrivals, int detected, int matched, int missedWithTripId, int withoutTripId,
-            Spread timingError, Spread absoluteTimingError, Spread waitError, WaitStats pooledDetected,
-            WaitStats pooledTrue) {
+            Spread timingError, Spread absoluteTimingError, int interpolated, Spread interpolatedError,
+            Spread waitError, WaitStats pooledDetected, WaitStats pooledTrue) {
 
         public double recall() {
             return (double) matched / trueArrivals;
@@ -92,11 +94,13 @@ public final class ArrivalCheck {
                       recall %.1f%% (%.1f%% of buses that report their trip), precision %.1f%%
                       %d true arrivals by buses without a trip id; %d missed by buses with one
                     Timing, detected minus true: median %+.1f s, mean %+.1f s; |error| median %.1f s, p90 %.1f s
+                      %d matched arrivals interpolated between pings: |error| median %.1f s, p90 %.1f s
                     Average wait per stop and hour, detected vs true: |error| median %.1f%%, p90 %.1f%% (%d hours)
                       over all hours: %.0f s detected vs %.0f s true (%+.1f%%)
                     """, trueArrivals, detected, matched, 100 * recall(), 100 * recallWithTripId(),
                     100 * precision(), withoutTripId, missedWithTripId, timingError.median(), timingError.mean(),
-                    absoluteTimingError.median(), absoluteTimingError.p90(), 100 * waitError.median(),
+                    absoluteTimingError.median(), absoluteTimingError.p90(), interpolated,
+                    interpolatedError.median(), interpolatedError.p90(), 100 * waitError.median(),
                     100 * waitError.p90(), waitError.count(),
                     pooledDetected.averageWaitSeconds().orElse(Double.NaN),
                     pooledTrue.averageWaitSeconds().orElse(Double.NaN), 100 * pooledWaitError());
@@ -137,6 +141,7 @@ public final class ArrivalCheck {
         }
         List<Double> errors = new ArrayList<>();
         List<Double> absolute = new ArrayList<>();
+        List<Double> interpolatedAbsolute = new ArrayList<>();
         int matched = 0;
         for (StopArrival arrival : detected) {
             TrueArrival real = byTripStop.get(arrival.tripId() + "#" + arrival.stopSequence());
@@ -148,6 +153,9 @@ public final class ArrivalCheck {
             double error = arrival.arrivalMillis() / 1000.0 - real.arrivalSeconds();
             errors.add(error);
             absolute.add(Math.abs(error));
+            if (arrival.interpolated()) {
+                interpolatedAbsolute.add(Math.abs(error));
+            }
         }
         // A bus that never gave its trip has no pings in the route index; the simulator says which those were.
         List<String> silent = simulator.tripsWithoutTripId();
@@ -177,7 +185,8 @@ public final class ArrivalCheck {
             }
         }
         return new Report(truth.size(), detected.size(), matched, missedWithTripId, withoutTripId,
-                Spread.of(errors), Spread.of(absolute), Spread.of(waitErrors), pooledDetected, pooledTrue);
+                Spread.of(errors), Spread.of(absolute), interpolatedAbsolute.size(), Spread.of(interpolatedAbsolute),
+                Spread.of(waitErrors), pooledDetected, pooledTrue);
     }
 
     private static List<String> stopsOf(StaticGtfs city, String routeId) {

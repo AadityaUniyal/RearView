@@ -115,6 +115,7 @@ has feeds for.
 - [x] Hourly summaries with a watermark
 - [x] Late pings mark their hour for recomputation
 - [x] Check detected arrivals against the simulator's true arrival times
+- [x] Fill stops passed between pings by interpolating along the route, measured with the same check
 
 **Ends with:** wait figures whose error against known arrivals is measured.
 

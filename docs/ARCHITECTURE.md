@@ -231,7 +231,7 @@ retention, export and removing a feed each work on a single range, and two citie
 | --- | --- | --- | --- |
 | Pings by vehicle | `feedId u16, 0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
 | Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
-| Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | direction, stop sequence, trip | headways at a stop |
+| Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | interpolated or seen, direction, stop sequence, trip | headways at a stop |
 | Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
 | Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
 
@@ -264,8 +264,11 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
   if it changed, parses and has trips; a bad upload leaves the previous version in use.
 - **Stop arrival:** a bus on a trip arrives at a stop the first time a ping puts it within 50 m. Stops are matched
   in trip order, once each. A later stop is accepted only if the timetable says the bus could have got there,
-  which stops a ping matching a stop across the road on the way back. A stop passed between pings gets no
-  arrival rather than a guessed one; filling it by interpolation is the next improvement to measure.
+  which stops a ping matching a stop across the road on the way back. A stop passed between pings, with matched
+  stops on both sides, is filled in: the pings are placed along the straight lines from stop to stop and the time
+  is interpolated between the two either side of it. Such arrivals are stored as interpolated. Pings over 150 m
+  from those lines, and pairs over five minutes apart, are not used; a trip's stops before its first match are
+  not filled.
 - **Headway:** the time between consecutive arrivals of the same route and direction at the same stop. A gap over
   two hours is a break in service, not a headway.
 - **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`, which is

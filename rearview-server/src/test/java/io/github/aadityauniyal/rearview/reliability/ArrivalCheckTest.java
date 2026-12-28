@@ -29,6 +29,8 @@ class ArrivalCheckTest {
         // Measured: every arrival about 5 s early, as the first ping inside 50 m comes on the approach.
         assertTrue(report.timingError().median() <= 0 && report.timingError().median() >= -10, report.toText());
         assertTrue(report.absoluteTimingError().p90() <= 10, report.toText());
+        // Every stop has a ping inside its radius, so nothing needs filling in.
+        assertEquals(0, report.interpolated(), report.toText());
         // A shift common to every bus cancels out of the headways.
         assertTrue(Math.abs(report.pooledWaitError()) < 0.01, report.toText());
     }
@@ -41,7 +43,18 @@ class ArrivalCheckTest {
         assertTrue(report.recallWithTripId() >= 0.93, report.toText());
         assertTrue(report.absoluteTimingError().median() <= 15, report.toText());
         // Measured: +43%. Each missed bus joins two headways into one long one, which the average wait weighs
-        // by its square. The bound catches a change for the worse; filling missed stops should bring it down.
+        // by its square. The misses are buses that never give their trip, and the first and last stops of trips,
+        // which filling between pings cannot reach.
         assertTrue(report.pooledWaitError() > 0 && report.pooledWaitError() < 0.5, report.toText());
+    }
+
+    @Test
+    void stopsPassedBetweenSlowerPingsAreFilledIn() throws IOException {
+        ArrivalCheck.Report report = ArrivalCheck.run(CITY, SimulationOptions.messy(5, DAY), 30);
+        // Measured: 16 stops filled in, |error| median 23 s; recall 87.9% among buses that give their trip.
+        assertTrue(report.interpolated() > 0, report.toText());
+        assertTrue(report.interpolatedError().median() <= 30, report.toText());
+        assertTrue(report.precision() >= 0.99, report.toText());
+        assertTrue(report.recallWithTripId() >= 0.86, report.toText());
     }
 }
