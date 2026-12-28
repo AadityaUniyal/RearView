@@ -15,6 +15,12 @@
     <description>Polls, records and grades GTFS-Realtime bus feeds added by an admin.</description>
 
     <dependencies>
+        <!-- MobilityData's official GTFS-Realtime bindings, generated from gtfs-realtime.proto (Apache-2.0). -->
+        <dependency>
+            <groupId>org.mobilitydata</groupId>
+            <artifactId>gtfs-realtime-bindings</artifactId>
+            <version>0.2.0</version>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

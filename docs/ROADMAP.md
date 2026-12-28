@@ -25,7 +25,7 @@ has feeds for.
 
 - [x] `rearview-server` module with a `Feed` record: id, city, agency, static GTFS URL, live feed URL, how the
       key is sent, licence note, status
-- [ ] Parse GTFS-Realtime vehicle positions with the official bindings
+- [x] Parse GTFS-Realtime vehicle positions with the official bindings
 - [ ] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
       missing trip ids and clock skew, and the true arrival times it used
 - [ ] Poller per feed, with its own interval, timeout, backoff and request limit
