@@ -361,7 +361,7 @@ measure is null rather than zero.
   its stored data stays under its number until retention removes the pings. Ids and short names are unique, an
   id cannot change, and an edit that moves the live feed to another host must give the key again, so a stored
   key is never sent to a host it was not entered for. Live hourly summaries for these feeds are not run yet:
-  their cities show live buses and tracks, and reliability once that is added.
+  their cities show live buses and tracks, and reliability once that is added (see the roadmap).
 - **The feed test fetches from the server**, so a signed-in admin can make the server request any URL; redirects
   are refused, responses are capped at 32 MB, and only admins can do it. Run the server where it cannot reach
   anything private.
