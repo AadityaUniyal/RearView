@@ -13,4 +13,10 @@ public class ApiConfiguration {
     public Clock clock() {
         return Clock.systemUTC();
     }
+
+    /** The cities served, empty at start: whoever starts the server adds them. */
+    @Bean
+    public Cities cities() {
+        return new Cities();
+    }
 }

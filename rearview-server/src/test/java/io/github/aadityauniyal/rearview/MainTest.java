@@ -95,8 +95,9 @@ class MainTest {
     void serveRefusesBadOptionsBeforeStartingAnything() {
         assertEquals(2, run("serve", "--port", "70000").code());
         assertEquals(2, run("serve", "--port", "-1").code());
-        assertEquals(2, run("serve", "--seed", "1").code());
+        assertEquals(2, run("serve", "--store", "x").code());
         assertTrue(run("serve", "--port", "x").err().contains("--port must be a whole number"));
-        assertTrue(run().err().contains("serve [--port N]"));
+        assertEquals(2, run("serve", "--seed", "3").code(), "a seed without --simulated");
+        assertTrue(run().err().contains("serve [--port N] [--simulated] [--seed N]"));
     }
 }

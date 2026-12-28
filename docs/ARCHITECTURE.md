@@ -300,14 +300,18 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/cities` | cities with an active feed |
-| `GET /api/cities/{city}/routes` | routes with enough history to report on |
-| `GET /api/cities/{city}/routes/{id}/stops` | stops on a route |
+| `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
+| `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and hour |
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
 | `GET /api/cities/{city}/live` | latest positions, as context only |
 | `GET /api/engine/stats` | Sediment metrics |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
 | `/api/admin/feeds` (signed-in admin only) | add, edit, test, pause and remove feeds; feed health reports |
+
+Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
+own. Errors are `{"error": "..."}` with a message written for the client; no stack trace or exception message
+from inside the server reaches it.
 
 ### Feeds and the admin
 

@@ -1,5 +1,7 @@
 package io.github.aadityauniyal.rearview;
 
+import io.github.aadityauniyal.rearview.api.Cities;
+import io.github.aadityauniyal.rearview.api.City;
 import io.github.aadityauniyal.rearview.api.RearViewApplication;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.SedimentPingStore;
@@ -36,13 +38,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * Command line entry point: the web server, and tools for working with feeds and recordings.
  *
  * <pre>
- * serve           [--port N]
- *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080.
+ * serve           [--port N] [--simulated] [--seed N]
+ *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080. With
+ *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed.
  * simulate        [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H]
  *                 [--poll-seconds S] [--clean] [--record DIR]
  *     Polls a simulated city's feed in simulated time, as fast as it can, and prints its health.
@@ -61,6 +66,7 @@ import java.util.Optional;
 public final class Main {
 
     static final String SIMULATED_FEED = "simulated";
+    static final String SIMULATED_CITY = "sim";
 
     private Main() {
     }
@@ -80,10 +86,11 @@ public final class Main {
     /** Starts the web server and returns while it runs; nonzero if it could not start. */
     static int serve(String[] args, PrintStream err) {
         int port;
+        Optional<StaticGtfs> simulated;
         try {
             Map<String, String> options = options(args);
             for (String name : options.keySet()) {
-                if (!name.equals("port")) {
+                if (!Set.of("port", "simulated", "seed").contains(name)) {
                     throw new IllegalArgumentException("serve does not take --" + name);
                 }
             }
@@ -92,13 +99,21 @@ public final class Main {
                 throw new IllegalArgumentException("--port must be 0 to 65535: " + value);
             }
             port = (int) value;
+            if (options.containsKey("seed") && !options.containsKey("simulated")) {
+                throw new IllegalArgumentException("--seed is for --simulated");
+            }
+            simulated = options.containsKey("simulated")
+                    ? Optional.of(simulatedCity(number(options, "seed", 1)).withTimezone(ZoneId.of("Asia/Kolkata")))
+                    : Optional.empty();
         } catch (IllegalArgumentException e) {
             err.println(e.getMessage());
             err.println(usage());
             return 2;
         }
         try {
-            RearViewApplication.start(port);
+            ConfigurableApplicationContext context = RearViewApplication.start(port);
+            simulated.ifPresent(gtfs -> context.getBean(Cities.class)
+                    .add(new City(SIMULATED_CITY, "Simulated city", 1, () -> gtfs)));
             return 0;
         } catch (RuntimeException e) {
             err.println("failed to start the server: " + e.getMessage());
@@ -141,7 +156,7 @@ public final class Main {
     }
 
     private static String usage() {
-        return "usage: serve [--port N]\n"
+        return "usage: serve [--port N] [--simulated] [--seed N]\n"
                 + "       simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"
@@ -152,7 +167,7 @@ public final class Main {
     }
 
     /** Options that take no value. */
-    private static final java.util.Set<String> FLAGS = java.util.Set.of("clean", "no-skew");
+    private static final Set<String> FLAGS = Set.of("clean", "no-skew", "simulated");
 
     private static Map<String, String> options(String[] args) {
         Map<String, String> options = new HashMap<>();

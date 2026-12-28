@@ -1,0 +1,42 @@
+package io.github.aadityauniyal.rearview.api;
+
+import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+/**
+ * A city the API serves: one feed, known by a short name in its URLs.
+ *
+ * @param slug      the city's part of every URL, such as {@code delhi}: lower-case letters, digits and single
+ *                  hyphens, at most 40 characters
+ * @param name      the name people read
+ * @param feed      the feed number its data is stored under
+ * @param timetable its current static GTFS, which can be swapped when the publisher updates it
+ */
+public record City(String slug, String name, int feed, Supplier<StaticGtfs> timetable) {
+
+    private static final Pattern SLUG = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+
+    public City {
+        Objects.requireNonNull(slug, "slug");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(timetable, "timetable");
+        if (slug.length() > 40 || !SLUG.matcher(slug).matches()) {
+            throw new IllegalArgumentException("a city's short name is lower-case letters, digits and single "
+                    + "hyphens, at most 40 characters: " + slug);
+        }
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("a city needs a name");
+        }
+        if (feed < 0 || feed > Ping.MAX_FEED) {
+            throw new IllegalArgumentException("feed number must be 0 to " + Ping.MAX_FEED);
+        }
+    }
+
+    /** Whether a string could be a city's short name, so a URL can be refused before anything is looked up. */
+    public static boolean isSlug(String text) {
+        return text.length() <= 40 && SLUG.matcher(text).matches();
+    }
+}

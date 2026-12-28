@@ -48,11 +48,14 @@ mvn -q -pl rearview-server exec:java -Dexec.args="check-arrivals"
 the truth.
 
 ```bash
-mvn -q -pl rearview-server exec:java -Dexec.args="serve --port 8080"
+mvn -q -pl rearview-server exec:java -Dexec.args="serve --port 8080 --simulated"
 curl localhost:8080/api/health
+curl localhost:8080/api/cities/sim/routes
+curl localhost:8080/api/cities/sim/routes/R1/stops
 ```
 
-`serve` runs the web server with the REST API under `/api`, until it is stopped with Ctrl-C.
+`serve` runs the web server with the REST API under `/api`, until it is stopped with Ctrl-C. `--simulated`
+serves the simulator's made-up city as `sim`.
 
 ## Docs
 

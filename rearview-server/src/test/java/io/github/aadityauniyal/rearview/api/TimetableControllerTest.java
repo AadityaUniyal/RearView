@@ -1,0 +1,155 @@
+package io.github.aadityauniyal.rearview.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.aadityauniyal.rearview.gtfs.Route;
+import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
+import io.github.aadityauniyal.rearview.gtfs.Stop;
+import io.github.aadityauniyal.rearview.gtfs.StopTime;
+import io.github.aadityauniyal.rearview.gtfs.Trip;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class TimetableControllerTest {
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    Cities cities;
+
+    private Api api;
+    private final AtomicReference<StaticGtfs> timetable = new AtomicReference<>(city());
+
+    /**
+     * Routes named 10, 2 and 2A, and one with a space in its id. Route 2 runs S1 to S3 and back, and one short
+     * working that stops at S2; its trips the other way give no direction.
+     */
+    static StaticGtfs city() {
+        Map<String, Stop> stops = new HashMap<>();
+        for (int i = 1; i <= 3; i++) {
+            stops.put("S" + i, new Stop("S" + i, "Stop " + i, 28.6 + i / 1000.0, 77.2));
+        }
+        Map<String, Trip> trips = new HashMap<>();
+        Map<String, List<StopTime>> times = new HashMap<>();
+        add(trips, times, new Trip("2-a", "R2", "D", 0, "To S3"), "S1", "S2", "S3");
+        add(trips, times, new Trip("2-b", "R2", "D", 0, "To S3"), "S1", "S2", "S3");
+        add(trips, times, new Trip("2-c", "R2", "D", 0, "To S2"), "S1", "S2");
+        add(trips, times, new Trip("2-d", "R2", "D", 9, "To S1"), "S3", "S2", "S1");
+        add(trips, times, new Trip("10-a", "R10", "D", 1, "Loop"), "S2", "S3");
+        Map<String, Route> routes = Map.of("R10", new Route("R10", "10", "Ten", 3), "R2", new Route("R2", "2",
+                "Two", 3), "R2A", new Route("R2A", "2A", "", 3), "night bus", new Route("night bus", "", "Night", 3));
+        return new StaticGtfs(routes, stops, trips, times, Map.of());
+    }
+
+    private static void add(Map<String, Trip> trips, Map<String, List<StopTime>> times, Trip trip, String... stops) {
+        trips.put(trip.id(), trip);
+        List<StopTime> list = new ArrayList<>();
+        for (int i = 0; i < stops.length; i++) {
+            list.add(new StopTime(stops[i], i + 1, 60 * i, 60 * i));
+        }
+        times.put(trip.id(), list);
+    }
+
+    @BeforeEach
+    void serveACity() {
+        api = new Api(port);
+        cities.add(new City("test-city", "Test City", 7, timetable::get));
+    }
+
+    @AfterEach
+    void stopServingIt() {
+        cities.remove("test-city");
+    }
+
+    @Test
+    void listsRoutesInTheOrderPeopleReadThem() {
+        Api.Answer answer = api.get("/api/cities/test-city/routes");
+        assertEquals(200, answer.status());
+        JsonNode body = answer.json();
+        assertEquals("test-city", body.get("city").asString());
+        List<String> names = new ArrayList<>();
+        body.get("routes").forEach(r -> names.add(r.get("name").asString()));
+        assertEquals(List.of("2", "2A", "10", "Night"), names);
+        JsonNode two = body.get("routes").get(0);
+        assertEquals("R2", two.get("id").asString());
+        assertEquals("Two", two.get("longName").asString());
+        assertEquals(3, two.get("type").asInt());
+    }
+
+    @Test
+    void givesEachDirectionsStopsFromItsCommonestPattern() {
+        JsonNode body = api.get("/api/cities/test-city/routes/R2/stops").json();
+        JsonNode directions = body.get("directions");
+        assertEquals(2, directions.size(), body.toString());
+        assertEquals(0, directions.get(0).get("directionId").asInt());
+        assertEquals("To S3", directions.get(0).get("headsign").asString());
+        assertEquals(List.of("S1", "S2", "S3"), ids(directions.get(0).get("stops")));
+        assertTrue(directions.get(1).get("directionId").isNull(), "a direction the timetable does not give");
+        assertEquals(List.of("S3", "S2", "S1"), ids(directions.get(1).get("stops")));
+        JsonNode first = directions.get(0).get("stops").get(0);
+        assertEquals("Stop 1", first.get("name").asString());
+        assertEquals(28.601, first.get("latitude").asDouble(), 1e-9);
+        assertEquals(0, api.get("/api/cities/test-city/routes/R2A/stops").json().get("directions").size());
+        Api.Answer spaced = api.get("/api/cities/test-city/routes/night%20bus/stops");
+        assertEquals(200, spaced.status(), "a route id with a space, URL-encoded");
+        assertEquals("night bus", spaced.json().get("routeId").asString());
+    }
+
+    @Test
+    void unknownCitiesAndRoutesAreNotFound() {
+        Api.Answer city = api.get("/api/cities/atlantis/routes");
+        assertEquals(404, city.status());
+        assertEquals("no such city", city.json().get("error").asString());
+        assertEquals(404, api.get("/api/cities/Test-City/routes").status(), "short names are lower case");
+        Api.Answer route = api.get("/api/cities/test-city/routes/R99/stops");
+        assertEquals(404, route.status());
+        assertEquals("no such route", route.json().get("error").asString());
+    }
+
+    @Test
+    void aReplacedTimetableIsServedAtOnce() {
+        assertEquals(4, api.get("/api/cities/test-city/routes").json().get("routes").size());
+        StaticGtfs old = timetable.get();
+        timetable.set(new StaticGtfs(Map.of("R2", old.routes().get("R2")), old.stops(), old.trips(),
+                old.stopTimes(), Map.of()));
+        assertEquals(1, api.get("/api/cities/test-city/routes").json().get("routes").size());
+    }
+
+    @Test
+    void citiesNeedAWellFormedUniqueNameAndTheirOwnFeed() {
+        assertThrows(IllegalArgumentException.class, () -> new City("Delhi", "Delhi", 1, timetable::get));
+        assertThrows(IllegalArgumentException.class, () -> new City("del--hi", "Delhi", 1, timetable::get));
+        assertThrows(IllegalArgumentException.class, () -> new City("delhi", " ", 1, timetable::get));
+        assertThrows(IllegalArgumentException.class, () -> cities.add(new City("test-city", "Again", 8,
+                timetable::get)));
+        assertThrows(IllegalArgumentException.class, () -> cities.add(new City("other", "Other", 7,
+                timetable::get)));
+    }
+
+    @Test
+    void numbersInNamesSortByValue() {
+        List<String> names = new ArrayList<>(List.of("10", "2", "100A", "2A", "021", "M-12", "M-9", "b", "A"));
+        names.sort(TimetableIndex::natural);
+        assertEquals(List.of("2", "2A", "10", "021", "100A", "A", "b", "M-9", "M-12"), names);
+    }
+
+    private static List<String> ids(JsonNode stops) {
+        List<String> out = new ArrayList<>();
+        stops.forEach(s -> out.add(s.get("id").asString()));
+        return out;
+    }
+}
