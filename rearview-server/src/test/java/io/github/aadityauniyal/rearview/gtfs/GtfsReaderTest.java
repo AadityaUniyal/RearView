@@ -1,14 +1,18 @@
 package io.github.aadityauniyal.rearview.gtfs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class GtfsReaderTest {
@@ -70,7 +74,9 @@ class GtfsReaderTest {
         Map<String, String> nested = new LinkedHashMap<>();
         GtfsZips.small().forEach((name, text) -> nested.put("delhi_gtfs/" + name, text));
         nested.put("delhi_gtfs/agency.txt", "agency_name\nX\n");
-        assertEquals(1, read(nested).trips().size());
+        StaticGtfs gtfs = read(nested);
+        assertEquals(1, gtfs.trips().size());
+        assertEquals(Map.of("no usable agency time zone", 1), gtfs.problems());
     }
 
     @Test
@@ -135,5 +141,66 @@ class GtfsReaderTest {
         assertThrows(IllegalArgumentException.class, () -> GtfsReader.parseTime("08:60:00"));
         assertThrows(IllegalArgumentException.class, () -> GtfsReader.parseTime("08:00"));
         assertThrows(IllegalArgumentException.class, () -> GtfsReader.parseTime("ab:00:00"));
+    }
+
+    @Test
+    void readsTheTimeZoneAndWhichDaysEachServiceRuns() throws IOException {
+        Map<String, String> files = GtfsZips.small();
+        files.put("calendar_dates.txt", "service_id,date,exception_type\n"
+                + "WK,20260126,2\n" // Republic Day, a Monday: no weekday service
+                + "WK,20260131,1\n" // a Saturday with weekday service added
+                + "HOLIDAY,20260126,1\n");
+        StaticGtfs gtfs = read(files);
+        assertEquals(Optional.of(ZoneId.of("Asia/Kolkata")), gtfs.timezone());
+        ServiceCalendar calendar = gtfs.calendar();
+        assertTrue(calendar.runsOn("WK", LocalDate.of(2026, 1, 27)));
+        assertFalse(calendar.runsOn("WK", LocalDate.of(2026, 1, 25)), "a Sunday");
+        assertFalse(calendar.runsOn("WK", LocalDate.of(2026, 1, 26)), "removed by calendar_dates.txt");
+        assertTrue(calendar.runsOn("WK", LocalDate.of(2026, 1, 31)), "added by calendar_dates.txt");
+        assertFalse(calendar.runsOn("WK", LocalDate.of(2027, 1, 4)), "after the end date");
+        assertTrue(calendar.runsOn("HOLIDAY", LocalDate.of(2026, 1, 26)));
+        assertFalse(calendar.runsOn("HOLIDAY", LocalDate.of(2026, 1, 27)));
+        assertFalse(calendar.runsOn("nope", LocalDate.of(2026, 1, 27)));
+        assertTrue(gtfs.runsOn("T1", LocalDate.of(2026, 1, 27)));
+        assertFalse(gtfs.runsOn("T1", LocalDate.of(2026, 1, 26)));
+        assertTrue(gtfs.problems().isEmpty(), gtfs.problems().toString());
+    }
+
+    @Test
+    void aFeedWithOnlyCalendarDatesWorks() throws IOException {
+        Map<String, String> files = GtfsZips.small();
+        files.remove("calendar.txt");
+        files.put("calendar_dates.txt", "service_id,date,exception_type\nWK,20260301,1\n");
+        StaticGtfs gtfs = read(files);
+        assertTrue(gtfs.runsOn("T1", LocalDate.of(2026, 3, 1)));
+        assertFalse(gtfs.runsOn("T1", LocalDate.of(2026, 3, 2)));
+        assertFalse(gtfs.calendar().isAssumed());
+    }
+
+    @Test
+    void missingOrBrokenCalendarsAndTimeZonesAreCountedNotFatal() throws IOException {
+        Map<String, String> files = GtfsZips.small();
+        files.remove("calendar.txt");
+        files.remove("agency.txt");
+        StaticGtfs gtfs = read(files);
+        assertTrue(gtfs.calendar().isAssumed());
+        assertTrue(gtfs.runsOn("T1", LocalDate.of(2026, 1, 25)));
+        assertEquals(Optional.empty(), gtfs.timezone());
+        assertEquals(Map.of("no agency.txt, so no time zone", 1,
+                "no service calendar, so every trip is assumed to run every day", 1), gtfs.problems());
+
+        files = GtfsZips.small();
+        files.put("agency.txt", "agency_name,agency_timezone\nA,Mars/Olympus\nB,Asia/Kolkata\nC,Asia/Dubai\n");
+        files.put("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,"
+                + "end_date\nWK,1,1,1,1,1,0,0,20260101,20261231\nWK,1,1,1,1,1,1,1,20260101,20261231\n"
+                + "BAD,1,1,2,1,1,0,0,20260101,20261231\nLATE,1,1,1,1,1,0,0,20261231,20260101\n");
+        files.put("trips.txt", "route_id,service_id,trip_id\nR1,WK,T1\nR1,NOWHERE,T2\n");
+        gtfs = read(files);
+        assertEquals(Optional.of(ZoneId.of("Asia/Kolkata")), gtfs.timezone());
+        assertEquals(Map.of("agency with an unknown time zone", 1, "agencies with different time zones", 1,
+                "duplicate calendar service id", 1, "calendar row that cannot be read", 2,
+                "trip whose service is not in the calendar", 1), gtfs.problems());
+        assertFalse(gtfs.runsOn("T1", LocalDate.of(2026, 1, 25)), "the first WK row wins");
+        assertFalse(gtfs.runsOn("T2", LocalDate.of(2026, 1, 27)));
     }
 }

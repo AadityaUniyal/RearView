@@ -36,6 +36,11 @@ final class CsvReader {
         }
     }
 
+    /** Whether the header has this column. */
+    boolean has(String name) {
+        return columns.containsKey(name);
+    }
+
     /** Fails unless every named column is in the header. */
     void require(String... names) throws GtfsFormatException {
         for (String name : names) {

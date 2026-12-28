@@ -8,17 +8,26 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Reads routes.txt, stops.txt, trips.txt and stop_times.txt from a static GTFS zip.
+ * Reads routes.txt, stops.txt, trips.txt and stop_times.txt from a static GTFS zip, and, when present, agency.txt
+ * for the time zone and calendar.txt and calendar_dates.txt for the days each service runs.
  *
  * <p>The zip is streamed, never extracted, so entry names cannot write anywhere. A file inside it may expand to at
  * most {@link #DEFAULT_MAX_FILE_BYTES} unless the caller allows more, which stops a small zip from expanding
@@ -30,6 +39,10 @@ public final class GtfsReader {
     public static final long DEFAULT_MAX_FILE_BYTES = 2L << 30;
 
     private static final List<String> NEEDED = List.of("routes.txt", "stops.txt", "trips.txt", "stop_times.txt");
+    private static final List<String> OPTIONAL = List.of("agency.txt", "calendar.txt", "calendar_dates.txt");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final List<String> WEEKDAY_COLUMNS = List.of("monday", "tuesday", "wednesday", "thursday",
+            "friday", "saturday", "sunday");
 
     private final long maxFileBytes;
 
@@ -57,11 +70,14 @@ public final class GtfsReader {
         Map<String, Trip> trips = null;
         Map<String, List<StopTime>> stopTimes = null;
         Map<String, Integer> problems = new TreeMap<>();
+        Optional<ZoneId> timezone = Optional.empty();
+        boolean sawAgency = false;
+        ServiceCalendar.Builder calendar = ServiceCalendar.builder();
         try (ZipInputStream zip = new ZipInputStream(zipBytes, StandardCharsets.UTF_8)) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = baseName(entry.getName());
-                if (entry.isDirectory() || !NEEDED.contains(name)) {
+                if (entry.isDirectory() || !(NEEDED.contains(name) || OPTIONAL.contains(name))) {
                     continue;
                 }
                 CsvReader csv = new CsvReader(name, new BufferedReader(new InputStreamReader(
@@ -70,7 +86,13 @@ public final class GtfsReader {
                     case "routes.txt" -> routes = readRoutes(csv, problems);
                     case "stops.txt" -> stops = readStops(csv, problems);
                     case "trips.txt" -> trips = readTrips(csv, problems);
-                    default -> stopTimes = readStopTimes(csv, problems);
+                    case "stop_times.txt" -> stopTimes = readStopTimes(csv, problems);
+                    case "agency.txt" -> {
+                        sawAgency = true;
+                        timezone = readTimezone(csv, problems);
+                    }
+                    case "calendar.txt" -> readCalendar(csv, calendar, problems);
+                    default -> readCalendarDates(csv, calendar, problems);
                 }
             }
         }
@@ -90,7 +112,99 @@ public final class GtfsReader {
             }
             throw new GtfsFormatException("the GTFS zip has no " + String.join(", ", missing));
         }
-        return link(routes, stops, trips, stopTimes, problems);
+        if (!sawAgency) {
+            count(problems, "no agency.txt, so no time zone");
+        }
+        ServiceCalendar services;
+        if (calendar.isEmpty()) {
+            count(problems, "no service calendar, so every trip is assumed to run every day");
+            services = ServiceCalendar.EVERY_DAY;
+        } else {
+            services = calendar.build();
+        }
+        return link(routes, stops, trips, stopTimes, problems, timezone, services);
+    }
+
+    /** GTFS requires one time zone for all of a feed's agencies; the first readable one is used. */
+    private static Optional<ZoneId> readTimezone(CsvReader csv, Map<String, Integer> problems) throws IOException {
+        Optional<ZoneId> zone = Optional.empty();
+        if (!csv.has("agency_timezone")) {
+            // Routes, stops and trips are still usable without it; only schedule times are not.
+            count(problems, "no usable agency time zone");
+            return zone;
+        }
+        while (csv.next()) {
+            ZoneId parsed;
+            try {
+                parsed = ZoneId.of(csv.get("agency_timezone"));
+            } catch (DateTimeException e) {
+                count(problems, "agency with an unknown time zone");
+                continue;
+            }
+            if (zone.isEmpty()) {
+                zone = Optional.of(parsed);
+            } else if (!zone.get().equals(parsed)) {
+                count(problems, "agencies with different time zones");
+            }
+        }
+        if (zone.isEmpty()) {
+            count(problems, "no usable agency time zone");
+        }
+        return zone;
+    }
+
+    private static void readCalendar(CsvReader csv, ServiceCalendar.Builder calendar, Map<String, Integer> problems)
+            throws IOException {
+        List<String> columns = new ArrayList<>(WEEKDAY_COLUMNS);
+        columns.add(0, "service_id");
+        columns.add("start_date");
+        columns.add("end_date");
+        csv.require(columns.toArray(String[]::new));
+        while (csv.next()) {
+            String id = csv.get("service_id");
+            Set<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
+            boolean readable = !id.isEmpty();
+            for (int d = 0; d < 7; d++) {
+                String flag = csv.get(WEEKDAY_COLUMNS.get(d));
+                if (flag.equals("1")) {
+                    days.add(DayOfWeek.of(d + 1));
+                } else if (!flag.equals("0")) {
+                    readable = false;
+                }
+            }
+            LocalDate start = parseDate(csv.get("start_date"));
+            LocalDate end = parseDate(csv.get("end_date"));
+            if (!readable || start == null || end == null || end.isBefore(start)) {
+                count(problems, "calendar row that cannot be read");
+                continue;
+            }
+            if (!calendar.weekly(id, days, start, end)) {
+                count(problems, "duplicate calendar service id");
+            }
+        }
+    }
+
+    private static void readCalendarDates(CsvReader csv, ServiceCalendar.Builder calendar,
+            Map<String, Integer> problems) throws IOException {
+        csv.require("service_id", "date", "exception_type");
+        while (csv.next()) {
+            String id = csv.get("service_id");
+            LocalDate date = parseDate(csv.get("date"));
+            String type = csv.get("exception_type");
+            if (id.isEmpty() || date == null || !(type.equals("1") || type.equals("2"))) {
+                count(problems, "calendar date that cannot be read");
+                continue;
+            }
+            calendar.exception(id, date, type.equals("1"));
+        }
+    }
+
+    private static LocalDate parseDate(String text) {
+        try {
+            return LocalDate.parse(text, DATE);
+        } catch (DateTimeException e) {
+            return null;
+        }
     }
 
     private static String baseName(String entryName) {
@@ -192,11 +306,16 @@ public final class GtfsReader {
     }
 
     private static StaticGtfs link(Map<String, Route> routes, Map<String, Stop> stops, Map<String, Trip> trips,
-            Map<String, List<StopTime>> stopTimes, Map<String, Integer> problems) {
+            Map<String, List<StopTime>> stopTimes, Map<String, Integer> problems, Optional<ZoneId> timezone,
+            ServiceCalendar calendar) {
         trips.values().removeIf(trip -> {
             if (!routes.containsKey(trip.routeId())) {
                 count(problems, "trip on an unknown route");
                 return true;
+            }
+            if (!calendar.knows(trip.serviceId())) {
+                // Kept, but it never runs: the calendar is the only word on which days a service runs.
+                count(problems, "trip whose service is not in the calendar");
             }
             return false;
         });
@@ -217,7 +336,7 @@ public final class GtfsReader {
             times.sort(Comparator.comparingInt(StopTime::sequence));
             linked.put(e.getKey(), List.copyOf(times));
         }
-        return new StaticGtfs(routes, stops, trips, linked, problems);
+        return new StaticGtfs(routes, stops, trips, linked, problems, timezone, calendar);
     }
 
     /** Parses H:MM:SS or HH:MM:SS, where hours may pass 23; empty means no time. */
