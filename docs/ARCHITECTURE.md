@@ -233,7 +233,7 @@ retention, export and removing a feed each work on a single range, and two citie
 | Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?"; an empty route id holds pings that name no route |
 | Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | interpolated or seen, direction, stop sequence, trip | headways at a stop |
 | Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
-| Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
+| Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` / `0x04` | watermark / what an hour wrote / late mark / when a snapshot was last stored | finishing and recomputing hours; telling a gap in polling from a quick restart |
 | Admin accounts | `0xFFFF, 0x10, name` | password hash | signing in |
 | Feeds | `0xFFFF, 0x11, feed id` | the feed's settings, its number and its city's short name, without its key | starting the feeds after a restart |
 | Server state | `0xFFFF, 0x12, 0x01` | the next feed number | adding a feed |
@@ -360,8 +360,17 @@ measure is null rather than zero.
   polled into the store from then on. Pausing stops both; removing a feed also forgets its settings and key, and
   its stored data stays under its number until retention removes the pings. Ids and short names are unique, an
   id cannot change, and an edit that moves the live feed to another host must give the key again, so a stored
-  key is never sent to a host it was not entered for. Live hourly summaries for these feeds are not run yet:
-  their cities show live buses and tracks, and reliability once that is added (see the roadmap).
+  key is never sent to a host it was not entered for.
+- **Wait figures while a feed runs:** every minute each served feed finishes the hours that are due (15
+  minutes after they end) and summarizes again the hours late pings marked, with the same summarizer as the
+  offline pipeline; a test checks the two give the same figures. A feed polled for the first time starts with
+  its first whole hour. A gap in polling (the server stopped, or the feed paused) would read as buses that did
+  not come, since the first bus after it closes a headway opened before it. So when polling starts more than 5
+  minutes after the feed's last stored snapshot, the hours from the watermark through the starting hour, and
+  those after it whose headways could reach back past the gap (2 hours, the longest headway counted), are
+  finished with no figures: the page shows no figures for them rather than wrong ones. A quicker restart loses
+  nothing. A gap in the publisher's own feed while the server polls it is not yet told apart from missing
+  buses; the feed health report is where it should show.
 - **The feed test fetches from the server**, so a signed-in admin can make the server request any URL; redirects
   are refused, responses are capped at 32 MB, and only admins can do it. Run the server where it cannot reach
   anything private.

@@ -43,6 +43,7 @@ public class LiveFeedRunnerTest {
 
     private final Cities cities = new Cities();
     private final MemoryPingStore pings = new MemoryPingStore();
+    private final MemoryReliabilityStore reliability = new MemoryReliabilityStore();
     private final AtomicInteger timetableFailures = new AtomicInteger();
     private final AtomicInteger liveFetches = new AtomicInteger();
     private volatile boolean liveDown;
@@ -103,8 +104,8 @@ public class LiveFeedRunnerTest {
                         : new StaticGtfsLoader.Response(200, timetableZip(), Optional.empty(), Optional.empty());
             }
         };
-        runner = new LiveFeedRunner(cities, pings, new MemoryReliabilityStore(), Clock.systemUTC(), sources, 2,
-                Duration.ofMillis(100));
+        runner = new LiveFeedRunner(cities, pings, reliability, Clock.systemUTC(), sources, 2,
+                Duration.ofMillis(100), Duration.ofMillis(50));
         return runner;
     }
 
@@ -152,6 +153,17 @@ public class LiveFeedRunnerTest {
         live.stop("delhi-buses");
         assertTrue(cities.find("delhi").isEmpty());
         assertEquals(new FeedRunner.RunState("stopped", ""), live.state("delhi-buses"));
+    }
+
+    @Test
+    void aServedFeedNotesEachSnapshotAndSummarizesItsHours() throws Exception {
+        LiveFeedRunner live = runner(0);
+        live.start(settings("delhi-buses", "delhi", 7), Optional.empty());
+
+        waitFor("a noted snapshot", () -> reliability.lastSnapshot(7).isPresent());
+        // A feed polled for the first time finishes its first whole hour, so none is done yet.
+        waitFor("the summarizer's note", () -> live.state("delhi-buses").detail().endsWith("no hour finished yet"));
+        assertTrue(reliability.watermark(7).isEmpty());
     }
 
     @Test

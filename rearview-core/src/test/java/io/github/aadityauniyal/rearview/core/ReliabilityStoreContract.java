@@ -37,6 +37,24 @@ public abstract class ReliabilityStoreContract {
                 arrivals % 2 == 0 ? Optional.empty() : Optional.of(WaitStats.EMPTY.plus(600)));
     }
 
+    @Test
+    public void keepsWhenEachFeedLastStoredASnapshot() throws IOException {
+        try (ReliabilityStore store = open()) {
+            assertEquals(OptionalLong.empty(), store.lastSnapshot(1));
+            store.snapshotStored(1, 5_000);
+            store.snapshotStored(1, 15_000);
+            store.snapshotStored(2, 7_000);
+            assertEquals(OptionalLong.of(15_000), store.lastSnapshot(1));
+            assertEquals(OptionalLong.of(7_000), store.lastSnapshot(2));
+            assertEquals(OptionalLong.empty(), store.watermark(1), "noting a snapshot finishes no hour");
+        }
+        if (persistent()) {
+            try (ReliabilityStore store = open()) {
+                assertEquals(OptionalLong.of(15_000), store.lastSnapshot(1));
+            }
+        }
+    }
+
     /** Everything a store holds for feed 1 in the first ten hours, with ties in a fixed order. */
     static List<Object> state(ReliabilityStore store) throws IOException {
         List<Object> all = new ArrayList<>();

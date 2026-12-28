@@ -54,6 +54,12 @@ public interface ReliabilityStore extends Closeable {
     /** The end of the latest finished hour: every later hour is still open. Empty before the first. */
     OptionalLong watermark(int feed) throws IOException;
 
+    /** Notes when a snapshot of the feed was stored, so a later start can tell how long polling stopped. */
+    void snapshotStored(int feed, long fetchedAtMillis) throws IOException;
+
+    /** When a snapshot of the feed was last stored. Empty if none has been noted. */
+    OptionalLong lastSnapshot(int feed) throws IOException;
+
     /** Checks that an hour's write holds only what belongs to it. */
     static void checkHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries) {
         if (hourStartMillis < 0 || hourStartMillis % HourlySummary.QUARTER_HOUR_MILLIS != 0) {

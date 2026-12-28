@@ -16,6 +16,7 @@ import io.github.aadityauniyal.rearview.poll.FeedSource;
 import io.github.aadityauniyal.rearview.poll.HttpFeedSource;
 import io.github.aadityauniyal.rearview.poll.PollingService;
 import io.github.aadityauniyal.rearview.poll.SnapshotListener;
+import io.github.aadityauniyal.rearview.reliability.LiveReliability;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Clock;
@@ -44,6 +45,9 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
     /** How often a loaded timetable is checked for a new version. */
     public static final Duration TIMETABLE_REFRESH = Duration.ofHours(6);
 
+    /** How often each served feed finishes its due hours and recomputes late ones. */
+    public static final Duration SUMMARIZE_EVERY = Duration.ofMinutes(1);
+
     /** Where a feed's data comes from, so tests can give their own. */
     public interface Sources {
         FeedSource live(Feed feed, Optional<Secret> key);
@@ -57,22 +61,31 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
     private final Clock clock;
     private final Sources sources;
     private final Duration retry;
+    private final Duration summarizeEvery;
     private final PollingService polling;
     private final ScheduledExecutorService loading;
+    private final ScheduledExecutorService summarizing;
     private final Map<String, Running> running = new HashMap<>();
 
     public LiveFeedRunner(Cities cities, PingStore pings, ReliabilityStore reliability, Clock clock, Sources sources,
-            int pollingThreads, Duration retry) {
+            int pollingThreads, Duration retry, Duration summarizeEvery) {
         this.cities = cities;
         this.pings = pings;
         this.reliability = reliability;
         this.clock = clock;
         this.sources = sources;
         this.retry = retry;
+        this.summarizeEvery = summarizeEvery;
         this.polling = new PollingService(pollingThreads, clock);
         // One thread: timetables are large, so loading two at once would only double the memory needed.
         this.loading = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "timetable-loader");
+            thread.setDaemon(true);
+            return thread;
+        });
+        // One thread: feeds take turns, so a large city's hour does not slow polling.
+        this.summarizing = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "hour-summarizer");
             thread.setDaemon(true);
             return thread;
         });
@@ -102,23 +115,29 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
         final StaticGtfsLoader timetable;
         final LatestPositions live;
         final FeedPoller poller;
+        final LiveReliability figures;
         boolean stopped;
         boolean serving;
         String state = "loading timetable";
         String detail = "";
+        String figuresNote = "";
         ScheduledFuture<?> next;
+        ScheduledFuture<?> summarize;
 
         Running(FeedSettings settings, Optional<Secret> key) {
             this.settings = settings;
             this.timetable = new StaticGtfsLoader(sources.timetable(settings.feed()), new GtfsReader(), clock);
             this.live = new LatestPositions(settings.number());
             PingStore watched = live.watching(pings);
-            Ingester ingester = new Ingester(watched, settings.number());
+            this.figures = new LiveReliability(settings.number(), pings, reliability,
+                    () -> timetable.current().orElseThrow(), clock);
+            Ingester ingester = new Ingester(watched, settings.number(), figures.lateHours());
             this.poller = new FeedPoller(settings.feed(), sources.live(settings.feed(), key), new SnapshotListener() {
                 @Override
                 public void onSnapshot(Feed feed, Instant fetchedAt, byte[] bytes) {
                     try {
                         IngestResult result = ingester.ingest(fetchedAt, bytes);
+                        figures.snapshotStored(fetchedAt);
                         report("polling", "last snapshot at " + fetchedAt + ": " + result.written()
                                 + " positions stored, " + result.unchanged() + " unchanged");
                     } catch (IOException | RuntimeException e) {
@@ -176,12 +195,39 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
                     feed.detail = e.getMessage();
                     return;
                 }
+                try {
+                    // Before the first poll, which would hide how long polling had stopped.
+                    feed.figures.start();
+                } catch (IOException e) {
+                    cities.remove(settings.slug());
+                    feed.state = "failing";
+                    feed.detail = "could not read the feed's finished hours: " + e.getMessage();
+                    return;
+                }
                 feed.serving = true;
                 feed.state = "polling";
                 feed.detail = "timetable loaded: " + refresh.message();
                 polling.start(feed.poller);
+                feed.summarize = summarizing.scheduleWithFixedDelay(() -> summarize(feed),
+                        summarizeEvery.toMillis(), summarizeEvery.toMillis(), TimeUnit.MILLISECONDS);
             }
             feed.next = loading.schedule(() -> load(feed), TIMETABLE_REFRESH.toMillis(), TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Finishes a feed's due hours, and notes how far its figures reach. */
+    private void summarize(Running feed) {
+        String note;
+        try {
+            feed.figures.run();
+            note = feed.figures.watermark().isPresent()
+                    ? "wait figures up to " + Instant.ofEpochMilli(feed.figures.watermark().getAsLong())
+                    : "no hour finished yet";
+        } catch (IOException | RuntimeException e) {
+            note = "summarizing hours failed: " + e.getMessage();
+        }
+        synchronized (this) {
+            feed.figuresNote = note;
         }
     }
 
@@ -195,6 +241,9 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
         if (feed.next != null) {
             feed.next.cancel(false);
         }
+        if (feed.summarize != null) {
+            feed.summarize.cancel(false);
+        }
         polling.stop(feed.poller);
         if (feed.serving) {
             cities.remove(feed.settings.slug());
@@ -204,7 +253,11 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
     @Override
     public synchronized RunState state(String feedId) {
         Running feed = running.get(feedId);
-        return feed == null ? new RunState("stopped", "") : new RunState(feed.state, feed.detail);
+        if (feed == null) {
+            return new RunState("stopped", "");
+        }
+        return new RunState(feed.state, feed.figuresNote.isEmpty() ? feed.detail
+                : feed.detail + "; " + feed.figuresNote);
     }
 
     @Override
@@ -216,5 +269,6 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
         ids.forEach(this::stop);
         polling.close();
         loading.shutdownNow();
+        summarizing.shutdownNow();
     }
 }

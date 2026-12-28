@@ -70,6 +70,8 @@ public final class HourlySummarizer {
     private TripMatcher matcher;
     private WaitCalculator calculator;
     private long offsetMillis;
+    private long skipFrom;
+    private long skipTo;
 
     public HourlySummarizer(int feed, PingStore pings, ReliabilityStore store, Supplier<StaticGtfs> gtfs,
             double radiusMetres, Duration lateness, Duration maxGap, Duration lookback) {
@@ -94,6 +96,21 @@ public final class HourlySummarizer {
     public synchronized long hourOf(long millis) {
         refresh();
         return HourlySummary.hourOf(millis, offsetMillis);
+    }
+
+    /** The longest gap counted as a headway. */
+    public Duration maxGap() {
+        return maxGap;
+    }
+
+    /**
+     * Makes the hours in {@code [fromHour, toHour)} finish with no arrivals and no figures, now and when
+     * recomputed: hours a gap in polling left without data, and those whose first headways would reach back
+     * across the gap and read it as a long wait.
+     */
+    public synchronized void skip(long fromHour, long toHour) {
+        skipFrom = fromHour;
+        skipTo = toHour;
     }
 
     /** How long after its end an hour is finished. */
@@ -158,6 +175,10 @@ public final class HourlySummarizer {
         refresh();
         if (HourlySummary.hourOf(hourStartMillis, offsetMillis) != hourStartMillis) {
             throw new IllegalArgumentException("not the start of one of this feed's hours: " + hourStartMillis);
+        }
+        if (hourStartMillis >= skipFrom && hourStartMillis < skipTo) {
+            store.finishHour(feed, hourStartMillis, List.of(), List.of(), lateMark);
+            return new Result(hourStartMillis, 0, 0);
         }
         long end = hourStartMillis + HOUR;
         StaticGtfs city = cachedFor;

@@ -133,7 +133,7 @@ has feeds for.
 - [x] Feed admin API: add, edit, test, pause and remove a feed, with validation
 - [x] Feed keys encrypted at rest with a master key from the environment, never returned by the API or logged
 - [x] API tests, including that every admin endpoint refuses a request without a session
-- [ ] Live reliability for admin-added feeds: detect arrivals and finish each hour's summaries as pings come in,
+- [x] Live reliability for admin-added feeds: detect arrivals and finish each hour's summaries as pings come in,
   recompute hours that late pings change, and advance the watermark, so the reliability endpoint fills in
 
 ## Phase 8: Web app

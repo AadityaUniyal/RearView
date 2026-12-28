@@ -39,6 +39,7 @@ import io.github.aadityauniyal.rearview.poll.SnapshotListener;
 import io.github.aadityauniyal.rearview.record.RecordingReader;
 import io.github.aadityauniyal.rearview.record.SnapshotRecorder;
 import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
+import io.github.aadityauniyal.rearview.reliability.LiveReliability;
 import io.github.aadityauniyal.rearview.reliability.SimulatedHistory;
 import io.github.aadityauniyal.rearview.sim.FeedSimulator;
 import io.github.aadityauniyal.rearview.sim.SimulatedDays;
@@ -66,6 +67,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
@@ -229,7 +233,7 @@ public final class Main {
             if (engine != null) {
                 LiveFeedRunner runner = new LiveFeedRunner(context.getBean(Cities.class), new SedimentPingStore(engine),
                         new SedimentReliabilityStore(engine), Clock.systemUTC(), LiveFeedRunner.http(), FEED_THREADS,
-                        LiveFeedRunner.TIMETABLE_RETRY);
+                        LiveFeedRunner.TIMETABLE_RETRY, LiveFeedRunner.SUMMARIZE_EVERY);
                 shutdown.add(runner::close);
                 FeedKeys keys;
                 if (master.isPresent()) {
@@ -318,12 +322,16 @@ public final class Main {
                 reliability);
         err.println("simulated " + made.hours() + " hours; serving city \"" + SIMULATED_CITY + "\"");
 
-        Ingester ingester = new Ingester(pings, SIMULATED_FEED_NUMBER);
+        // Today's hours are summarized as the day goes, as for a feed an admin adds.
+        LiveReliability figures = new LiveReliability(SIMULATED_FEED_NUMBER, pings, reliability, () -> gtfs, wall);
+        figures.start();
+        Ingester ingester = new Ingester(pings, SIMULATED_FEED_NUMBER, figures.lateHours());
         SnapshotListener listener = new SnapshotListener() {
             @Override
             public void onSnapshot(Feed feed, Instant fetchedAt, byte[] bytes) {
                 try {
                     ingester.ingest(fetchedAt, bytes);
+                    figures.snapshotStored(fetchedAt);
                 } catch (IOException | RuntimeException e) {
                     err.println("could not store a simulated snapshot: " + e.getMessage());
                 }
@@ -336,6 +344,19 @@ public final class Main {
         };
         PollingService polling = new PollingService(1, wall);
         shutdown.add(polling::close);
+        ScheduledExecutorService summarizing = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "simulated-hour-summarizer");
+            thread.setDaemon(true);
+            return thread;
+        });
+        shutdown.add(summarizing::shutdownNow);
+        summarizing.scheduleWithFixedDelay(() -> {
+            try {
+                figures.run();
+            } catch (IOException | RuntimeException e) {
+                err.println("summarizing the simulated city's hours failed: " + e.getMessage());
+            }
+        }, 1, 1, TimeUnit.MINUTES);
         context.getBean(Cities.class).add(new City(SIMULATED_CITY, "Simulated city", SIMULATED_FEED_NUMBER,
                 () -> gtfs, pings, reliability, live));
         polling.start(new FeedPoller(simulatedFeed(), new SimulatedCitySource(simulated, wall), listener, wall));

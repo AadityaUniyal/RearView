@@ -149,6 +149,17 @@ public final class SedimentReliabilityStore implements ReliabilityStore {
     }
 
     @Override
+    public void snapshotStored(int feed, long fetchedAtMillis) throws IOException {
+        db.put(Keys.lastSnapshot(feed), ByteBuffer.allocate(8).putLong(fetchedAtMillis).array());
+    }
+
+    @Override
+    public OptionalLong lastSnapshot(int feed) throws IOException {
+        byte[] at = db.get(Keys.lastSnapshot(feed));
+        return at == null ? OptionalLong.empty() : OptionalLong.of(ByteBuffer.wrap(at).getLong());
+    }
+
+    @Override
     public OptionalLong watermark(int feed) throws IOException {
         byte[] mark = db.get(Keys.watermark(feed));
         return mark == null ? OptionalLong.empty() : OptionalLong.of(ByteBuffer.wrap(mark).getLong());

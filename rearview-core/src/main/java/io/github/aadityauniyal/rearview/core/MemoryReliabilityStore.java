@@ -19,6 +19,7 @@ public final class MemoryReliabilityStore implements ReliabilityStore {
     private final List<StopArrival> arrivals = new ArrayList<>();
     private final List<HourlySummary> summaries = new ArrayList<>();
     private final Map<Integer, Long> watermarks = new HashMap<>();
+    private final Map<Integer, Long> snapshots = new HashMap<>();
     private final Map<Integer, SortedMap<Long, Long>> late = new HashMap<>();
     private long nextMark = 1;
 
@@ -83,6 +84,17 @@ public final class MemoryReliabilityStore implements ReliabilityStore {
     @Override
     public synchronized SortedMap<Long, Long> lateHours(int feed) {
         return new TreeMap<>(late.getOrDefault(feed, new TreeMap<>()));
+    }
+
+    @Override
+    public synchronized void snapshotStored(int feed, long fetchedAtMillis) {
+        snapshots.put(feed, fetchedAtMillis);
+    }
+
+    @Override
+    public synchronized OptionalLong lastSnapshot(int feed) {
+        Long at = snapshots.get(feed);
+        return at == null ? OptionalLong.empty() : OptionalLong.of(at);
     }
 
     @Override

@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
  * feed state         feed u16, 0x05, 0x01                      the watermark
  *                    feed u16, 0x05, 0x02, hour start u64      what a finished hour wrote
  *                    feed u16, 0x05, 0x03, hour start u64      an hour that late pings changed
+ *                    feed u16, 0x05, 0x04                      when a snapshot was last stored
  * admin accounts     0xFFFF, 0x10, name
  * feeds              0xFFFF, 0x11, feed id
  * server state       0xFFFF, 0x12, 0x01                        the next feed number
@@ -133,6 +134,11 @@ public final class Keys {
     }
 
     /** All of a feed's late-hour marks start with this. */
+    /** When the feed's last snapshot was stored, so a gap in polling can be told from a quick restart. */
+    public static byte[] lastSnapshot(int feed) {
+        return new Builder(feed, KeySpace.FEED_STATE).tag(0x04).bytes();
+    }
+
     public static byte[] lateHoursPrefix(int feed) {
         return new Builder(feed, KeySpace.FEED_STATE).tag(0x03).bytes();
     }

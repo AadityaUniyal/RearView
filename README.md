@@ -64,7 +64,7 @@ serves the simulator's made-up city as `sim`, with its last two days (`--days N`
 through ingest and reliability, so the reliability endpoint has something to show. The last of those days'
 pings are kept for the track endpoint (use yesterday's date in the example), and while the server runs the
 city's feed is polled on the wall clock every ten seconds, so `live` shows buses between 05:00 and midnight
-India time. It is stored in a Sediment engine in a temporary directory, so `engine/stats` shows the engine at
+India time, and each hour's waits are added once the hour is over (from the first whole hour after the start). It is stored in a Sediment engine in a temporary directory, so `engine/stats` shows the engine at
 work; the directory is removed when the server stops, and the history takes about a minute per two days to make.
 
 To keep data between runs, give the server a store; with no admin in it yet, it asks for the first one at the
