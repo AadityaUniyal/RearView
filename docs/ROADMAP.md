@@ -97,7 +97,7 @@ has feeds for.
 
 - [x] `rearview-core` module: `Ping` and its binary encoding
 - [x] Key encoding for the four key spaces, each starting with the feed id, with ordering tests
-- [ ] `PingStore` interface
+- [x] `PingStore` interface
 - [ ] `SedimentPingStore`
 - [ ] Ingest: one atomic batch per snapshot, unchanged pings skipped
 - [ ] Retention per feed through a `CompactionFilter`
