@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.rearview.api;
 
+import io.github.aadityauniyal.rearview.admin.FeedRegistry;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,6 +22,12 @@ public class ApiErrors {
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<Error> notFound(NotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Error(e.getMessage()));
+    }
+
+    /** A feed id or a city's short name that is already taken. */
+    @ExceptionHandler(FeedRegistry.ConflictException.class)
+    public ResponseEntity<Error> conflict(FeedRegistry.ConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new Error(e.getMessage()));
     }
 
     @ExceptionHandler(BadRequestException.class)

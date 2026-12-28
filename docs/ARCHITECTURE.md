@@ -235,8 +235,12 @@ retention, export and removing a feed each work on a single range, and two citie
 | Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
 | Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
 | Admin accounts | `0xFFFF, 0x10, name` | password hash | signing in |
+| Feeds | `0xFFFF, 0x11, feed id` | the feed's settings, its number and its city's short name, without its key | starting the feeds after a restart |
+| Server state | `0xFFFF, 0x12, 0x01` | the next feed number | adding a feed |
 
-The id `0xFFFF` is never given to a feed: its range holds the server's own records, such as admin accounts.
+The id `0xFFFF` is never given to a feed: its range holds the server's own records, such as admin accounts and
+the feeds admins added. Feed numbers start at 2 (1 is the simulated city's) and are never given out twice, so a
+removed feed's data can never be taken for a new feed's.
 
 A ping is stored with a version byte first, then latitude and longitude as `int32` microdegrees, bearing, speed,
 route and trip ids, and the time it was received.
@@ -312,7 +316,10 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
 | `POST /api/admin/session` | sign in with `{"name", "password"}`; returns a session token |
 | `GET`, `DELETE /api/admin/session` | the signed-in admin; signing out |
-| `/api/admin/feeds` (signed-in admin only) | add, edit, test, pause and remove feeds; feed health reports |
+| `GET`, `POST /api/admin/feeds` | the feeds, each with its state (polling, failing and why, paused, needs a key); adding one |
+| `GET`, `PUT`, `DELETE /api/admin/feeds/{id}` | one feed; replacing its settings; removing it |
+| `POST /api/admin/feeds/{id}/pause`, `/resume` | stopping and restarting its polling and its city |
+| `POST /api/admin/feeds/test`, `/api/admin/feeds/{id}/test` | fetching a feed once, before or after saving it, and saying whether RearView can use it |
 
 Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
 own. Errors are `{"error": "..."}` with a message written for the client; no stack trace or exception message
@@ -339,12 +346,24 @@ measure is null rather than zero.
 
 ### Feeds and the admin
 
-- **A feed** is: city, agency, static GTFS URL, live feed URL, how the key is sent (query parameter or header,
-  and its name), the key, poll interval, retention, licence notes and the credit line its publisher asks for.
-- **Adding a feed** is done by a signed-in admin on the web app. Before a feed is saved, the server fetches it
-  once and shows what it found. While it runs, the feed health report (vehicles per snapshot, seconds between
-  pings, share with trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be
-  trusted.
+- **A feed** is: an id, its city's short name and name, the publisher, the static GTFS URL, the live feed URL,
+  how the key is sent (none, query parameter or header, and its name), the key, the poll interval (5 seconds to
+  5 minutes) and licence notes, which hold the credit the publisher asks for. URLs are http or https with no user
+  name or password in them.
+- **Adding a feed** is done by a signed-in admin on the web app. Before a feed is saved, the server can fetch it
+  once and say what it found: how many vehicles, how many name a trip, how old the snapshot is, and what to fix
+  when it fails. While it runs, the feed health report (vehicles per snapshot, seconds between pings, share with
+  trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be trusted.
+- **Running a feed:** an active feed's static GTFS is loaded first, tried again every 5 minutes until it loads
+  and checked for a new version every 6 hours; its city is served once the timetable is in, and its live feed is
+  polled into the store from then on. Pausing stops both; removing a feed also forgets its settings and key, and
+  its stored data stays under its number until retention removes the pings. Ids and short names are unique, an
+  id cannot change, and an edit that moves the live feed to another host must give the key again, so a stored
+  key is never sent to a host it was not entered for. Live hourly summaries for these feeds are not run yet:
+  their cities show live buses and tracks, and reliability once that is added.
+- **The feed test fetches from the server**, so a signed-in admin can make the server request any URL; redirects
+  are refused, responses are capped at 32 MB, and only admins can do it. Run the server where it cannot reach
+  anything private.
 - **Admin accounts:** the first admin is created at first start from the server console (`serve --store DIR`
   asks for one when there is none; `create-admin` adds one to a store no server is using). The password is read
   at the console, never from an argument, and needs at least 12 characters. Passwords are stored as PBKDF2 with

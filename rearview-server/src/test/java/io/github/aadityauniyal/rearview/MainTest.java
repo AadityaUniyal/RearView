@@ -8,6 +8,7 @@ import io.github.aadityauniyal.rearview.admin.AdminAccounts;
 import io.github.aadityauniyal.rearview.admin.Prompt;
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.Engine;
+import io.github.aadityauniyal.rearview.api.LiveFeedRunnerTest;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.net.URI;
@@ -233,6 +234,100 @@ class MainTest {
             assertTrue(second.toString(StandardCharsets.UTF_8).contains("failed to start the server"));
         } finally {
             started.context().orElseThrow().close();
+        }
+    }
+
+    private static HttpResponse<String> http(String method, int port, String path, String token, String body)
+            throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body))
+                .header("Content-Type", "application/json");
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String signIn(int port) throws Exception {
+        HttpResponse<String> signedIn = http("POST", port, "/api/admin/session", null,
+                "{\"name\":\"asha\",\"password\":\"correct horse battery\"}");
+        assertEquals(200, signedIn.statusCode(), signedIn.body());
+        Matcher token = Pattern.compile("\"token\":\"([^\"]+)\"").matcher(signedIn.body());
+        assertTrue(token.find(), signedIn.body());
+        return token.group(1);
+    }
+
+    private static int port(Main.Started started) {
+        return Integer.parseInt(started.context().orElseThrow().getEnvironment().getProperty("local.server.port"));
+    }
+
+    private static void waitFor(String what, java.util.concurrent.Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+        while (!condition.call()) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("timed out waiting for " + what);
+            }
+            Thread.sleep(50);
+        }
+    }
+
+    @Test
+    void aStoredServerServesAFeedAnAdminAddsAndKeepsItAcrossARestart() throws Exception {
+        com.sun.net.httpserver.HttpServer publisher = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        publisher.createContext("/gtfs.zip", exchange -> {
+            byte[] zip = LiveFeedRunnerTest.timetableZip();
+            exchange.sendResponseHeaders(200, zip.length);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(zip);
+            }
+        });
+        publisher.createContext("/vp.pb", exchange -> {
+            byte[] positions = LiveFeedRunnerTest.positions(java.time.Instant.now());
+            exchange.sendResponseHeaders(200, positions.length);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(positions);
+            }
+        });
+        publisher.start();
+        String base = "http://127.0.0.1:" + publisher.getAddress().getPort();
+        Path store = dir.resolve("store");
+        try {
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            Main.Started first = serveStore(store, Optional.of(answering("asha", "correct horse battery",
+                    "correct horse battery")), err);
+            assertEquals(0, first.code(), err.toString(StandardCharsets.UTF_8));
+            try {
+                int port = port(first);
+                String token = signIn(port);
+                HttpResponse<String> added = http("POST", port, "/api/admin/feeds", token, "{\"id\":\"delhi-buses\","
+                        + "\"slug\":\"delhi\",\"city\":\"Delhi\",\"agency\":\"Delhi buses\",\"staticGtfsUrl\":\""
+                        + base + "/gtfs.zip\",\"liveUrl\":\"" + base + "/vp.pb\",\"pollIntervalSeconds\":10,"
+                        + "\"licenceNote\":\"test data, credit Delhi buses\"}");
+                assertEquals(201, added.statusCode(), added.body());
+                waitFor("the city's live buses", () -> http("GET", port, "/api/cities/delhi/live", null, null).body()
+                        .contains("DL1PC0001"));
+                assertTrue(http("GET", port, "/api/cities", null, null).body().contains("\"delhi\""));
+            } finally {
+                first.context().orElseThrow().close();
+            }
+
+            ByteArrayOutputStream again = new ByteArrayOutputStream();
+            Main.Started second = serveStore(store, Optional.of(answering()), again);
+            assertEquals(0, second.code(), again.toString(StandardCharsets.UTF_8));
+            try {
+                int port = port(second);
+                assertTrue(again.toString(StandardCharsets.UTF_8).contains("serving 1 feed(s) added by admins"));
+                String listed = http("GET", port, "/api/admin/feeds", signIn(port), null).body();
+                assertTrue(listed.contains("\"id\":\"delhi-buses\""), listed);
+                waitFor("the city after the restart", () -> http("GET", port, "/api/cities", null, null).body()
+                        .contains("\"delhi\""));
+            } finally {
+                second.context().orElseThrow().close();
+            }
+        } finally {
+            publisher.stop(0);
         }
     }
 }

@@ -79,6 +79,24 @@ curl -X POST localhost:8080/api/admin/session -H "Content-Type: application/json
 curl localhost:8080/api/admin/session -H "Authorization: Bearer TOKEN"
 ```
 
+Feeds are then added through the admin API (the web app's admin pages will do the same). `feed.json` holds the
+feed, its key included if it needs one, so delete it afterwards too; test the feed before adding it:
+
+```json
+{"id": "delhi-buses", "slug": "delhi", "city": "Delhi", "agency": "the publisher's name",
+ "staticGtfsUrl": "https://...", "liveUrl": "https://...", "keyPlacement": "QUERY_PARAMETER", "keyName": "key",
+ "key": "...", "pollIntervalSeconds": 10, "licenceNote": "what the licence allows and the credit it asks for"}
+```
+
+```bash
+curl -X POST localhost:8080/api/admin/feeds/test -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d @feed.json
+curl -X POST localhost:8080/api/admin/feeds -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d @feed.json
+curl localhost:8080/api/admin/feeds -H "Authorization: Bearer TOKEN"
+```
+
+Until keys are stored encrypted (the next step on the roadmap), a feed's key is held only in memory: after a
+restart such a feed waits, as "needs a key", until it is edited with its key again.
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)

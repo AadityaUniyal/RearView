@@ -1,6 +1,8 @@
 package io.github.aadityauniyal.rearview.api;
 
 import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.FeedRegistry;
+import io.github.aadityauniyal.rearview.admin.FeedTester;
 import io.github.aadityauniyal.rearview.admin.PasswordHasher;
 import io.github.aadityauniyal.rearview.admin.Sessions;
 import io.github.aadityauniyal.rearview.admin.SignInThrottle;
@@ -33,5 +35,16 @@ public class ApiConfiguration {
     @Bean
     public Sessions sessions(Clock clock) {
         return new Sessions(clock);
+    }
+
+    /** Feeds, in memory and not polled until whoever starts the server gives them a store and a runner. */
+    @Bean
+    public FeedRegistry feedRegistry(Clock clock) {
+        return new FeedRegistry(clock);
+    }
+
+    @Bean
+    public FeedTester feedTester(Clock clock) {
+        return FeedTester.http(clock);
     }
 }

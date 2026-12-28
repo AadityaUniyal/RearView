@@ -101,6 +101,18 @@ class KeysTest {
     }
 
     @Test
+    void feedSettingsAndServerStateLieInTheServersOwnRange() {
+        byte[] feed = Keys.feedSettings("delhi-buses");
+        assertEquals("delhi-buses", Keys.readFeedSettings(feed));
+        assertEquals(Keys.SERVER, Keys.feedOf(feed));
+        assertEquals(KeySpace.FEEDS, Keys.spaceOf(feed));
+        assertEquals(KeySpace.SERVER_STATE, Keys.spaceOf(Keys.nextFeedNumber()));
+        assertEquals(Keys.SERVER, Keys.feedOf(Keys.nextFeedNumber()));
+        assertTrue(Bytes.compare(Keys.admin("zzz"), feed) < 0, "after the admin accounts");
+        assertThrows(IllegalArgumentException.class, () -> Keys.readFeedSettings(Keys.admin("asha")));
+    }
+
+    @Test
     void feedsAndSpacesAreContiguousAndInOrder() {
         List<byte[]> keys = mixedKeys(new Random(1));
         Comparator<byte[]> byFeedThenSpace = Comparator.<byte[]>comparingInt(Keys::feedOf)

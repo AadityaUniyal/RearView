@@ -1,14 +1,18 @@
 package io.github.aadityauniyal.rearview;
 
 import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.FeedRegistry;
 import io.github.aadityauniyal.rearview.admin.FirstAdmin;
+import io.github.aadityauniyal.rearview.admin.MemoryFeedKeys;
 import io.github.aadityauniyal.rearview.admin.PasswordHasher;
 import io.github.aadityauniyal.rearview.admin.Prompt;
 import io.github.aadityauniyal.rearview.admin.SedimentAccountStore;
+import io.github.aadityauniyal.rearview.admin.SedimentFeedStore;
 import io.github.aadityauniyal.rearview.admin.SignInThrottle;
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.City;
 import io.github.aadityauniyal.rearview.api.Engine;
+import io.github.aadityauniyal.rearview.api.LiveFeedRunner;
 import io.github.aadityauniyal.rearview.api.RearViewApplication;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.PingStore;
@@ -25,8 +29,6 @@ import io.github.aadityauniyal.rearview.health.FeedHealthMeter;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.ingest.LatestPositions;
 import io.github.aadityauniyal.rearview.ingest.Replayer;
-import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
-import io.github.aadityauniyal.rearview.reliability.SimulatedHistory;
 import io.github.aadityauniyal.rearview.poll.FeedPoller;
 import io.github.aadityauniyal.rearview.poll.PollingService;
 import io.github.aadityauniyal.rearview.poll.SimulatedCitySource;
@@ -34,6 +36,8 @@ import io.github.aadityauniyal.rearview.poll.SimulatedFeedSource;
 import io.github.aadityauniyal.rearview.poll.SnapshotListener;
 import io.github.aadityauniyal.rearview.record.RecordingReader;
 import io.github.aadityauniyal.rearview.record.SnapshotRecorder;
+import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
+import io.github.aadityauniyal.rearview.reliability.SimulatedHistory;
 import io.github.aadityauniyal.rearview.sim.FeedSimulator;
 import io.github.aadityauniyal.rearview.sim.SimulatedDays;
 import io.github.aadityauniyal.rearview.sim.SimulationOptions;
@@ -98,6 +102,8 @@ public final class Main {
     static final String SIMULATED_CITY = "sim";
     static final int SIMULATED_FEED_NUMBER = 1;
     static final int MAX_SIMULATED_DAYS = 28;
+    /** Threads polling the feeds admins add; a slow feed holds one for at most its timeout. */
+    static final int FEED_THREADS = 4;
     private static final ZoneId SIMULATED_ZONE = ZoneId.of("Asia/Kolkata");
 
     private Main() {
@@ -196,8 +202,18 @@ public final class Main {
                 shutdown.add(engines::clear);
                 accounts.use(new SedimentAccountStore(engine));
             }
+            FeedRegistry feeds = context.getBean(FeedRegistry.class);
             if (simulated.isPresent()) {
+                feeds.reserveSlug(SIMULATED_CITY);
                 serveSimulatedCity(context, simulated.get(), engine, shutdown, days, seed, err);
+            }
+            if (engine != null) {
+                LiveFeedRunner runner = new LiveFeedRunner(context.getBean(Cities.class), new SedimentPingStore(engine),
+                        new SedimentReliabilityStore(engine), Clock.systemUTC(), LiveFeedRunner.http(), FEED_THREADS,
+                        LiveFeedRunner.TIMETABLE_RETRY);
+                shutdown.add(runner::close);
+                feeds.use(new SedimentFeedStore(engine, FeedRegistry.FIRST_NUMBER), new MemoryFeedKeys(), runner);
+                err.println("serving " + feeds.all().size() + " feed(s) added by admins");
             }
             firstAdmin(accounts, prompt, store, err);
             return new Started(0, Optional.of(context));

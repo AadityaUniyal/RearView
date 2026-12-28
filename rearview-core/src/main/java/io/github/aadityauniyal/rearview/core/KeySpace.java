@@ -16,7 +16,11 @@ public enum KeySpace {
     /** Bookkeeping: the watermark, what each finished hour wrote, and hours to recompute. */
     FEED_STATE(0x05),
     /** An admin account; only in the server's own range. */
-    ADMINS(0x10);
+    ADMINS(0x10),
+    /** A feed an admin added, by its id; only in the server's own range. */
+    FEEDS(0x11),
+    /** The server's own bookkeeping, such as the next feed number; only in the server's own range. */
+    SERVER_STATE(0x12);
 
     private final byte tag;
 

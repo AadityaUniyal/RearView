@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
  *                    feed u16, 0x05, 0x02, hour start u64      what a finished hour wrote
  *                    feed u16, 0x05, 0x03, hour start u64      an hour that late pings changed
  * admin accounts     0xFFFF, 0x10, name
+ * feeds              0xFFFF, 0x11, feed id
+ * server state       0xFFFF, 0x12, 0x01                        the next feed number
  * </pre>
  *
  * The feed number 0xFFFF, {@link #SERVER}, is never given to a feed: its range holds the server's own records.
@@ -40,13 +42,32 @@ public final class Keys {
 
     /** The name in an admin account's key. */
     public static String readAdmin(byte[] key) {
-        ByteBuffer in = expect(key, KeySpace.ADMINS);
+        return serverId(key, KeySpace.ADMINS);
+    }
+
+    /** The key of a feed's settings, by the feed's id. */
+    public static byte[] feedSettings(String feedId) {
+        return new Builder(SERVER, KeySpace.FEEDS).id(feedId).bytes();
+    }
+
+    /** The feed id in a feed settings key. */
+    public static String readFeedSettings(byte[] key) {
+        return serverId(key, KeySpace.FEEDS);
+    }
+
+    /** Where the next feed number is kept, so a removed feed's number, and its data, are never given to another. */
+    public static byte[] nextFeedNumber() {
+        return new Builder(SERVER, KeySpace.SERVER_STATE).tag(0x01).bytes();
+    }
+
+    private static String serverId(byte[] key, KeySpace space) {
+        ByteBuffer in = expect(key, space);
         if (feedOf(key) != SERVER) {
             throw new IllegalArgumentException("not a key of the server's own range");
         }
-        String name = id(in);
+        String id = id(in);
         end(in);
-        return name;
+        return id;
     }
 
     /** A ping's key in the vehicle space. */

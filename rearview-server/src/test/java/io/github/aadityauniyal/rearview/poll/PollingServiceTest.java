@@ -45,4 +45,61 @@ class PollingServiceTest {
         assertTrue(heard.feeds.stream().noneMatch("paused"::equals));
         assertTrue(heard.feeds.contains("broken"));
     }
+
+    @Test
+    void aStoppedFeedIsNotPolledAgainWhileOthersGoOn() throws Exception {
+        // A clock that moves on a poll interval each time it is read, so every poll is due at once.
+        java.util.concurrent.atomic.AtomicLong seconds = new java.util.concurrent.atomic.AtomicLong(1_800_000_000L);
+        Clock fast = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return java.time.ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public java.time.Instant instant() {
+                return java.time.Instant.ofEpochSecond(seconds.addAndGet(5));
+            }
+        };
+        SnapshotListener quiet = new SnapshotListener() {
+            @Override
+            public void onSnapshot(Feed f, java.time.Instant at, byte[] bytes) {
+            }
+
+            @Override
+            public void onFailure(Feed f, java.time.Instant at, Exception error) {
+            }
+        };
+        java.util.concurrent.atomic.AtomicInteger stoppedFetches = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger otherFetches = new java.util.concurrent.atomic.AtomicInteger();
+        try (PollingService service = new PollingService(2, fast)) {
+            FeedPoller stopped = new FeedPoller(feed("stopped", FeedStatus.ACTIVE), () -> {
+                stoppedFetches.incrementAndGet();
+                return new byte[] {1};
+            }, quiet, fast);
+            service.start(stopped);
+            service.start(new FeedPoller(feed("other", FeedStatus.ACTIVE), () -> {
+                otherFetches.incrementAndGet();
+                return new byte[] {1};
+            }, quiet, fast));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (stoppedFetches.get() < 3 && System.nanoTime() < deadline) {
+                Thread.sleep(5);
+            }
+            assertTrue(stoppedFetches.get() >= 3, "polled " + stoppedFetches.get() + " times before the stop");
+            service.stop(stopped);
+            Thread.sleep(50);
+            int atStop = stoppedFetches.get();
+            int otherAtStop = otherFetches.get();
+            Thread.sleep(200);
+            assertEquals(atStop, stoppedFetches.get(), "no poll after the stop");
+            assertTrue(otherFetches.get() > otherAtStop, "the other feed is still polled");
+            assertEquals(1, service.pollers().size());
+        }
+    }
 }

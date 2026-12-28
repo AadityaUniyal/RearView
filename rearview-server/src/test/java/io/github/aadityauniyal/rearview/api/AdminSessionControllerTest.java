@@ -76,6 +76,7 @@ class AdminSessionControllerTest {
             {"GET", "/api/admin/session", "Basic " + token},
             {"GET", "/api/admin/feeds", null},
             {"GET", "/api/admin", null},
+            {"GET", "/api/admin/nothing-here", null},
         };
         for (String[] request : refused) {
             Api.Answer answer = request[2] == null ? api.send(request[0], request[1], null, null, null)
@@ -84,7 +85,7 @@ class AdminSessionControllerTest {
             assertEquals("sign in first", answer.json().get("error").asString());
             assertEquals("Bearer realm=\"rearview\"", answer.header("WWW-Authenticate"));
         }
-        assertEquals(404, api.send("GET", "/api/admin/feeds", null, token, null).status(),
+        assertEquals(404, api.send("GET", "/api/admin/nothing-here", null, token, null).status(),
                 "with a session, a path that does not exist is just not found");
     }
 

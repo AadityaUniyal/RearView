@@ -41,11 +41,23 @@ public final class PollingService implements AutoCloseable {
         executor.execute(() -> run(poller));
     }
 
+    /** Stops polling a feed. A poll already under way finishes, and no other starts. */
+    public synchronized void stop(FeedPoller poller) {
+        pollers.remove(poller);
+    }
+
+    private synchronized boolean polling(FeedPoller poller) {
+        return pollers.contains(poller);
+    }
+
     private void run(FeedPoller poller) {
-        if (executor.isShutdown()) {
+        if (executor.isShutdown() || !polling(poller)) {
             return;
         }
         Instant next = poller.poll();
+        if (!polling(poller)) {
+            return;
+        }
         long waitMillis = Math.max(0, Duration.between(clock.instant(), next).toMillis());
         try {
             executor.schedule(() -> run(poller), waitMillis, TimeUnit.MILLISECONDS);
