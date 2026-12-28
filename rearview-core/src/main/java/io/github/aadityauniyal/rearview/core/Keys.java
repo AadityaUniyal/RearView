@@ -15,7 +15,10 @@ import java.nio.charset.StandardCharsets;
  * feed state         feed u16, 0x05, 0x01                      the watermark
  *                    feed u16, 0x05, 0x02, hour start u64      what a finished hour wrote
  *                    feed u16, 0x05, 0x03, hour start u64      an hour that late pings changed
+ * admin accounts     0xFFFF, 0x10, name
  * </pre>
+ *
+ * The feed number 0xFFFF, {@link #SERVER}, is never given to a feed: its range holds the server's own records.
  *
  * Numbers are big-endian and times are ms since 1970, so byte order is numeric order and any time range is one
  * contiguous scan. Ids are a u16 length followed by UTF-8. The length makes each id end unambiguously: the keys
@@ -24,7 +27,26 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Keys {
 
+    /** The id whose range holds the server's own records, such as admin accounts. No feed has it. */
+    public static final int SERVER = 0xFFFF;
+
     private Keys() {
+    }
+
+    /** An admin account's key. */
+    public static byte[] admin(String name) {
+        return new Builder(SERVER, KeySpace.ADMINS).id(name).bytes();
+    }
+
+    /** The name in an admin account's key. */
+    public static String readAdmin(byte[] key) {
+        ByteBuffer in = expect(key, KeySpace.ADMINS);
+        if (feedOf(key) != SERVER) {
+            throw new IllegalArgumentException("not a key of the server's own range");
+        }
+        String name = id(in);
+        end(in);
+        return name;
     }
 
     /** A ping's key in the vehicle space. */

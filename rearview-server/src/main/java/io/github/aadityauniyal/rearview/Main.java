@@ -1,5 +1,11 @@
 package io.github.aadityauniyal.rearview;
 
+import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.FirstAdmin;
+import io.github.aadityauniyal.rearview.admin.PasswordHasher;
+import io.github.aadityauniyal.rearview.admin.Prompt;
+import io.github.aadityauniyal.rearview.admin.SedimentAccountStore;
+import io.github.aadityauniyal.rearview.admin.SignInThrottle;
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.City;
 import io.github.aadityauniyal.rearview.api.Engine;
@@ -46,7 +52,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,11 +68,15 @@ import org.springframework.context.event.ContextClosedEvent;
  * Command line entry point: the web server, and tools for working with feeds and recordings.
  *
  * <pre>
- * serve           [--port N] [--simulated] [--seed N] [--days N]
+ * serve           [--port N] [--store DIR] [--simulated] [--seed N] [--days N]
  *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080. With
- *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed: its last --days
- *     days (2 unless given, at most 28) are run through ingest and reliability first, and then its feed is
- *     polled on the wall clock while the server runs.
+ *     --store its data, admin accounts included, is kept in a Sediment engine in DIR; with no admin there yet it
+ *     asks for the first at the console. With --simulated it serves a made-up city, "sim", so the API can be
+ *     tried without a feed: its last --days days (2 unless given, at most 28) are run through ingest and
+ *     reliability first, and then its feed is polled on the wall clock while the server runs. Without --store
+ *     the simulated city is kept in a temporary directory removed when the server stops.
+ * create-admin    --store DIR [--name NAME]
+ *     Adds an admin to a store no server is using, reading the password at the console.
  * simulate        [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H]
  *                 [--poll-seconds S] [--clean] [--record DIR]
  *     Polls a simulated city's feed in simulated time, as fast as it can, and prints its health.
@@ -113,14 +125,20 @@ public final class Main {
     }
 
     static Started start(String[] args, PrintStream err) {
+        return start(args, err, Prompt.console());
+    }
+
+    /** As {@link #start(String[], PrintStream)}, asking any first-start questions through {@code prompt}. */
+    static Started start(String[] args, PrintStream err, Optional<Prompt> prompt) {
         int port;
+        Optional<Path> store;
         Optional<StaticGtfs> simulated;
         int days;
         long seed;
         try {
             Map<String, String> options = options(args);
             for (String name : options.keySet()) {
-                if (!Set.of("port", "simulated", "seed", "days").contains(name)) {
+                if (!Set.of("port", "store", "simulated", "seed", "days").contains(name)) {
                     throw new IllegalArgumentException("serve does not take --" + name);
                 }
             }
@@ -129,6 +147,7 @@ public final class Main {
                 throw new IllegalArgumentException("--port must be 0 to 65535: " + value);
             }
             port = (int) value;
+            store = Optional.ofNullable(options.get("store")).map(Path::of);
             for (String name : List.of("seed", "days")) {
                 if (options.containsKey(name) && !options.containsKey("simulated")) {
                     throw new IllegalArgumentException("--" + name + " is for --simulated");
@@ -148,37 +167,108 @@ public final class Main {
             err.println(usage());
             return new Started(2, Optional.empty());
         }
+        Shutdown shutdown = new Shutdown(err);
         ConfigurableApplicationContext context = null;
         try {
-            context = RearViewApplication.start(port);
-            if (simulated.isPresent()) {
-                serveSimulatedCity(context, simulated.get(), days, seed, err);
+            Sediment engine = null;
+            if (store.isPresent()) {
+                engine = Sediment.open(store.get(), Options.defaults());
+                shutdown.add(engine::close);
+            } else if (simulated.isPresent()) {
+                // A throwaway engine: the simulated city is made again at every start, so it need not survive a
+                // crash, and the directory goes when the server stops.
+                Path directory = Files.createTempDirectory("rearview-sim-");
+                shutdown.add(() -> deleteTree(directory));
+                engine = Sediment.open(directory, Options.defaults().withSyncMode(SyncMode.NONE));
+                shutdown.add(engine::close);
+                err.println("storing the simulated city in " + directory);
             }
+            context = RearViewApplication.start(port);
+            context.addApplicationListener(event -> {
+                if (event instanceof ContextClosedEvent) {
+                    shutdown.run();
+                }
+            });
+            AdminAccounts accounts = context.getBean(AdminAccounts.class);
+            if (engine != null) {
+                Engine engines = context.getBean(Engine.class);
+                engines.use(engine);
+                shutdown.add(engines::clear);
+                accounts.use(new SedimentAccountStore(engine));
+            }
+            if (simulated.isPresent()) {
+                serveSimulatedCity(context, simulated.get(), engine, shutdown, days, seed, err);
+            }
+            firstAdmin(accounts, prompt, store, err);
             return new Started(0, Optional.of(context));
         } catch (RuntimeException | IOException e) {
             err.println("failed to start the server: " + e.getMessage());
             if (context != null) {
                 context.close();
+            } else {
+                shutdown.run();
             }
             return new Started(1, Optional.empty());
         }
+    }
+
+    /** What to undo when the server stops, undone last first. */
+    private static final class Shutdown {
+
+        interface Step {
+            void run() throws Exception;
+        }
+
+        private final Deque<Step> steps = new ArrayDeque<>();
+        private final PrintStream err;
+
+        Shutdown(PrintStream err) {
+            this.err = err;
+        }
+
+        synchronized void add(Step step) {
+            steps.push(step);
+        }
+
+        synchronized void run() {
+            while (!steps.isEmpty()) {
+                try {
+                    steps.pop().run();
+                } catch (Exception e) {
+                    err.println("while stopping: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /** With no admin yet, asks for the first at the console, or says how to make one. */
+    private static void firstAdmin(AdminAccounts accounts, Optional<Prompt> prompt, Optional<Path> store,
+            PrintStream err) throws IOException {
+        if (!accounts.isEmpty()) {
+            return;
+        }
+        if (prompt.isEmpty()) {
+            err.println("No admin exists yet, so no one can sign in to manage feeds. Start the server from a console "
+                    + "to create the first admin" + (store.isPresent()
+                            ? ", or stop it and run: create-admin --store " + store.get() + " --name NAME"
+                            : "") + ".");
+            return;
+        }
+        err.println("No admin exists yet. Create the first one; it can then sign in to manage feeds.");
+        FirstAdmin.create(accounts, prompt.get(), Optional.empty(), err);
     }
 
     /**
      * Fills the simulated city's last days of history, then polls it on the wall clock for as long as the server
      * runs, so its history, its buses' tracks and its live view all have something to show.
      */
-    private static void serveSimulatedCity(ConfigurableApplicationContext context, StaticGtfs gtfs, int days,
-            long seed, PrintStream err) throws IOException {
+    private static void serveSimulatedCity(ConfigurableApplicationContext context, StaticGtfs gtfs, Sediment engine,
+            Shutdown shutdown, int days, long seed, PrintStream err) throws IOException {
         SimulatedDays simulated = new SimulatedDays(gtfs, seed);
         Clock wall = Clock.systemUTC();
-        // A throwaway engine: the simulated city is made again at every start, so it need not survive a crash.
-        Path directory = Files.createTempDirectory("rearview-sim-");
-        Sediment engine = Sediment.open(directory, Options.defaults().withSyncMode(SyncMode.NONE));
         LatestPositions live = new LatestPositions(SIMULATED_FEED_NUMBER);
         PingStore pings = live.watching(new SedimentPingStore(engine));
         ReliabilityStore reliability = new SedimentReliabilityStore(engine);
-        err.println("storing the simulated city in " + directory);
         LocalDate lastDay = simulated.serviceDayAt(wall.instant()).minusDays(1);
         err.println("simulating " + days + " day(s) of the simulated city up to " + lastDay);
         SimulatedHistory.Result made = SimulatedHistory.run(gtfs, SIMULATED_FEED_NUMBER, days, lastDay, seed, pings,
@@ -202,22 +292,27 @@ public final class Main {
             }
         };
         PollingService polling = new PollingService(1, wall);
-        context.addApplicationListener(event -> {
-            if (event instanceof ContextClosedEvent) {
-                polling.close();
-                context.getBean(Engine.class).clear();
-                try {
-                    engine.close();
-                    deleteTree(directory);
-                } catch (IOException e) {
-                    err.println("could not remove " + directory + ": " + e.getMessage());
-                }
-            }
-        });
-        context.getBean(Engine.class).use(engine);
+        shutdown.add(polling::close);
         context.getBean(Cities.class).add(new City(SIMULATED_CITY, "Simulated city", SIMULATED_FEED_NUMBER,
                 () -> gtfs, pings, reliability, live));
         polling.start(new FeedPoller(simulatedFeed(), new SimulatedCitySource(simulated, wall), listener, wall));
+    }
+
+    /** Creates an admin in a store no server is using, asking for the password at the console. */
+    static int createAdmin(Map<String, String> options, Optional<Prompt> prompt, PrintStream err)
+            throws IOException {
+        if (!options.containsKey("store")) {
+            throw new IllegalArgumentException("--store is needed");
+        }
+        if (prompt.isEmpty()) {
+            err.println("create-admin reads the password at a console, never from an argument; run it in a terminal");
+            return 2;
+        }
+        try (Sediment engine = Sediment.open(Path.of(options.get("store")), Options.defaults())) {
+            AdminAccounts accounts = new AdminAccounts(new PasswordHasher(), new SignInThrottle(Clock.systemUTC()));
+            accounts.use(new SedimentAccountStore(engine));
+            return FirstAdmin.create(accounts, prompt.get(), Optional.ofNullable(options.get("name")), err) ? 0 : 1;
+        }
     }
 
     private static void deleteTree(Path directory) throws IOException {
@@ -245,6 +340,9 @@ public final class Main {
                 case "replay" -> replay(options, out);
                 case "track" -> track(options, out);
                 case "check-arrivals" -> checkArrivals(options, out);
+                case "create-admin" -> {
+                    return createAdmin(options, Prompt.console(), err);
+                }
                 default -> {
                     err.println("unknown command: " + args[0]);
                     err.println(usage());
@@ -263,7 +361,8 @@ public final class Main {
     }
 
     private static String usage() {
-        return "usage: serve [--port N] [--simulated] [--seed N] [--days N]\n"
+        return "usage: serve [--port N] [--store DIR] [--simulated] [--seed N] [--days N]\n"
+                + "       create-admin --store DIR [--name NAME]\n"
                 + "       simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"

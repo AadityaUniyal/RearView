@@ -1,5 +1,9 @@
 package io.github.aadityauniyal.rearview.api;
 
+import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.PasswordHasher;
+import io.github.aadityauniyal.rearview.admin.Sessions;
+import io.github.aadityauniyal.rearview.admin.SignInThrottle;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,5 +22,16 @@ public class ApiConfiguration {
     @Bean
     public Cities cities() {
         return new Cities();
+    }
+
+    /** Admin accounts, in memory until whoever starts the server gives them a store. */
+    @Bean
+    public AdminAccounts adminAccounts(Clock clock) {
+        return new AdminAccounts(new PasswordHasher(), new SignInThrottle(clock));
+    }
+
+    @Bean
+    public Sessions sessions(Clock clock) {
+        return new Sessions(clock);
     }
 }

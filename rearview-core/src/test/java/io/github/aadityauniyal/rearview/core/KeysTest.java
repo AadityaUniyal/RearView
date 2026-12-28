@@ -90,6 +90,17 @@ class KeysTest {
     }
 
     @Test
+    void adminKeysLieInTheServersOwnRangeAfterEveryFeed() {
+        byte[] key = Keys.admin("asha");
+        assertEquals("asha", Keys.readAdmin(key));
+        assertEquals(Keys.SERVER, Keys.feedOf(key));
+        assertEquals(KeySpace.ADMINS, Keys.spaceOf(key));
+        assertTrue(Bytes.compare(Keys.prefixEnd(Keys.feedPrefix(Keys.SERVER - 1)), key) <= 0,
+                "after the last feed's range");
+        assertThrows(IllegalArgumentException.class, () -> Keys.readAdmin(Keys.watermark(3)));
+    }
+
+    @Test
     void feedsAndSpacesAreContiguousAndInOrder() {
         List<byte[]> keys = mixedKeys(new Random(1));
         Comparator<byte[]> byFeedThenSpace = Comparator.<byte[]>comparingInt(Keys::feedOf)

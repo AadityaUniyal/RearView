@@ -67,6 +67,18 @@ city's feed is polled on the wall clock every ten seconds, so `live` shows buses
 India time. It is stored in a Sediment engine in a temporary directory, so `engine/stats` shows the engine at
 work; the directory is removed when the server stops, and the history takes about a minute per two days to make.
 
+To keep data between runs, give the server a store; with no admin in it yet, it asks for the first one at the
+console (or stop it and run `create-admin`). Then sign in for a session token. `signin.json` is a file you write
+with `{"name": "asha", "password": "..."}` and delete afterwards, so the password never lands in your shell
+history:
+
+```bash
+mvn -q -pl rearview-server exec:java -Dexec.args="serve --store data/rearview"
+mvn -q -pl rearview-server exec:java -Dexec.args="create-admin --store data/rearview --name asha"
+curl -X POST localhost:8080/api/admin/session -H "Content-Type: application/json" -d @signin.json
+curl localhost:8080/api/admin/session -H "Authorization: Bearer TOKEN"
+```
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)

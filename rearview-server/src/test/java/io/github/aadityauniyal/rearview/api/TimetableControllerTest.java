@@ -142,6 +142,8 @@ class TimetableControllerTest {
         assertThrows(IllegalArgumentException.class, () -> namedCity("Delhi", "Delhi", 1));
         assertThrows(IllegalArgumentException.class, () -> namedCity("del--hi", "Delhi", 1));
         assertThrows(IllegalArgumentException.class, () -> namedCity("delhi", " ", 1));
+        assertThrows(IllegalArgumentException.class, () -> namedCity("delhi", "Delhi", 0xFFFF),
+                "the server's own key range");
         assertThrows(IllegalArgumentException.class, () -> cities.add(namedCity("test-city", "Again", 8)));
         assertThrows(IllegalArgumentException.class, () -> cities.add(namedCity("other", "Other", 7)));
     }

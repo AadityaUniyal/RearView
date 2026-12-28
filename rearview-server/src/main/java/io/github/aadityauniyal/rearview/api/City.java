@@ -1,6 +1,6 @@
 package io.github.aadityauniyal.rearview.api;
 
-import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.core.Keys;
 import io.github.aadityauniyal.rearview.core.PingStore;
 import io.github.aadityauniyal.rearview.core.ReliabilityStore;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
@@ -40,8 +40,9 @@ public record City(String slug, String name, int feed, Supplier<StaticGtfs> time
         if (name.isBlank()) {
             throw new IllegalArgumentException("a city needs a name");
         }
-        if (feed < 0 || feed > Ping.MAX_FEED) {
-            throw new IllegalArgumentException("feed number must be 0 to " + Ping.MAX_FEED);
+        if (feed < 0 || feed >= Keys.SERVER) {
+            // The last id holds the server's own records.
+            throw new IllegalArgumentException("feed number must be 0 to " + (Keys.SERVER - 1));
         }
     }
 

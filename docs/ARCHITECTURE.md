@@ -234,6 +234,9 @@ retention, export and removing a feed each work on a single range, and two citie
 | Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | interpolated or seen, direction, stop sequence, trip | headways at a stop |
 | Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
 | Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
+| Admin accounts | `0xFFFF, 0x10, name` | password hash | signing in |
+
+The id `0xFFFF` is never given to a feed: its range holds the server's own records, such as admin accounts.
 
 A ping is stored with a version byte first, then latitude and longitude as `int32` microdegrees, bearing, speed,
 route and trip ids, and the time it was received.
@@ -307,6 +310,8 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities/{city}/live?route=` | each bus's latest position from the last five minutes, as context only, optionally for one route |
 | `GET /api/engine/stats` | Sediment's counters since it was opened: files and bytes per level, bytes written by the log, flushes and compactions, write and space amplification, write stalls, and lookups the Bloom filters saved |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
+| `POST /api/admin/session` | sign in with `{"name", "password"}`; returns a session token |
+| `GET`, `DELETE /api/admin/session` | the signed-in admin; signing out |
 | `/api/admin/feeds` (signed-in admin only) | add, edit, test, pause and remove feeds; feed health reports |
 
 Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
@@ -340,8 +345,21 @@ measure is null rather than zero.
   once and shows what it found. While it runs, the feed health report (vehicles per snapshot, seconds between
   pings, share with trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be
   trusted.
-- **Admin accounts:** the first admin is created at first start from the server console. Passwords are stored
-  with a slow hash, sessions expire, and repeated failed sign-ins are slowed down.
+- **Admin accounts:** the first admin is created at first start from the server console (`serve --store DIR`
+  asks for one when there is none; `create-admin` adds one to a store no server is using). The password is read
+  at the console, never from an argument, and needs at least 12 characters. Passwords are stored as PBKDF2 with
+  HMAC-SHA-256 hashes of 600,000 rounds (OWASP's figure for it) and a salt of their own; the rounds are stored
+  with each hash, so they can be raised later. Signing in as a name that has no account costs the same hash, so
+  timing does not tell which names exist.
+- **Sessions:** signing in returns a random 256-bit token, sent back as `Authorization: Bearer` on every admin
+  request. A header, not a cookie, so a browser never sends it by itself and another site cannot act for a
+  signed-in admin. A session ends after 30 minutes unused, 12 hours after sign-in, or on sign-out; sessions are
+  held in memory, only as SHA-256 hashes of their tokens, so a restart signs everyone out. Every path under
+  `/api/admin` other than signing in answers 401 without a live session, before any controller runs, also for
+  paths that do not exist.
+- **Failed sign-ins:** after five in a row for one name it is locked for a minute, doubling with each further
+  failure up to 15 minutes (429 with `Retry-After`). Names without accounts are locked the same way. The server
+  must sit behind HTTPS, as passwords and tokens cross the network.
 - **Keys** are encrypted in storage with a master key that comes from the server's environment and is never
   stored with the data. The API never returns a key; the admin page shows only whether one is set. Keys never
   appear in logs, errors or recordings.

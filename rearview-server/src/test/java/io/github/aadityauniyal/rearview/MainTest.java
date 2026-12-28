@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.aadityauniyal.rearview.admin.AdminAccounts;
+import io.github.aadityauniyal.rearview.admin.Prompt;
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.Engine;
 import java.io.ByteArrayOutputStream;
@@ -15,6 +17,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -106,13 +113,14 @@ class MainTest {
     void serveRefusesBadOptionsBeforeStartingAnything() {
         assertEquals(2, run("serve", "--port", "70000").code());
         assertEquals(2, run("serve", "--port", "-1").code());
-        assertEquals(2, run("serve", "--store", "x").code());
+        assertEquals(2, run("serve", "--recordings", "x").code(), "an option serve does not take");
         assertTrue(run("serve", "--port", "x").err().contains("--port must be a whole number"));
         assertEquals(2, run("serve", "--seed", "3").code(), "a seed without --simulated");
         assertEquals(2, run("serve", "--days", "3").code(), "days without --simulated");
         assertTrue(run("serve", "--simulated", "--days", "29").err().contains("--days must be 0 to 28"));
         assertEquals(2, run("serve", "--simulated", "--days", "-1").code());
-        assertTrue(run().err().contains("serve [--port N] [--simulated] [--seed N] [--days N]"));
+        assertTrue(run().err().contains("serve [--port N] [--store DIR] [--simulated] [--seed N] [--days N]"));
+        assertTrue(run().err().contains("create-admin --store DIR [--name NAME]"));
     }
 
     @Test
@@ -143,5 +151,88 @@ class MainTest {
         }
         assertFalse(Files.exists(store), "the store is removed when the server stops");
         assertTrue(engine.current().isEmpty(), "the engine is let go before it is closed");
+    }
+
+    /** A console that gives these answers, then the end of input. */
+    private static Prompt answering(String... answers) {
+        Deque<String> queue = new ArrayDeque<>(List.of(answers));
+        return new Prompt() {
+            @Override
+            public String line(String question) {
+                return queue.poll();
+            }
+
+            @Override
+            public char[] password(String question) {
+                String answer = queue.poll();
+                return answer == null ? null : answer.toCharArray();
+            }
+        };
+    }
+
+    private static Main.Started serveStore(Path store, Optional<Prompt> prompt, ByteArrayOutputStream err) {
+        return Main.start(new String[] {"serve", "--port", "0", "--store", store.toString()},
+                new PrintStream(err, true, StandardCharsets.UTF_8), prompt);
+    }
+
+    @Test
+    void aStoredServerAsksForItsFirstAdminOnceAndKeepsIt() throws Exception {
+        Path store = dir.resolve("store");
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main.Started first = serveStore(store, Optional.of(answering("asha", "correct horse battery",
+                "correct horse battery")), err);
+        assertEquals(0, first.code(), err.toString(StandardCharsets.UTF_8));
+        first.context().orElseThrow().close();
+        String said = err.toString(StandardCharsets.UTF_8);
+        assertTrue(said.contains("No admin exists yet. Create the first one"), said);
+        assertTrue(said.contains("created admin asha"), said);
+        assertFalse(said.contains("correct horse"), "the password is never echoed");
+
+        ByteArrayOutputStream again = new ByteArrayOutputStream();
+        Main.Started second = serveStore(store, Optional.of(answering()), again);
+        assertEquals(0, second.code());
+        try {
+            assertFalse(again.toString(StandardCharsets.UTF_8).contains("No admin"), "the admin was kept");
+            AdminAccounts accounts = second.context().orElseThrow().getBean(AdminAccounts.class);
+            assertTrue(accounts.signIn("asha", "correct horse battery".toCharArray()).ok());
+        } finally {
+            second.context().orElseThrow().close();
+        }
+    }
+
+    @Test
+    void withoutAConsoleItSaysHowToMakeTheFirstAdmin() throws Exception {
+        Path store = dir.resolve("store");
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main.Started started = serveStore(store, Optional.empty(), err);
+        assertEquals(0, started.code());
+        started.context().orElseThrow().close();
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("create-admin --store " + store + " --name NAME"));
+
+        assertEquals(2, Main.createAdmin(Map.of("store", store.toString()), Optional.empty(),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8)), "no console, no admin");
+        ByteArrayOutputStream made = new ByteArrayOutputStream();
+        assertEquals(0, Main.createAdmin(Map.of("store", store.toString(), "name", "ravi"),
+                Optional.of(answering("correct horse battery", "correct horse battery")),
+                new PrintStream(made, true, StandardCharsets.UTF_8)));
+        assertTrue(made.toString(StandardCharsets.UTF_8).contains("created admin ravi"));
+        assertEquals(1, Main.createAdmin(Map.of("store", store.toString(), "name", "ravi"),
+                Optional.of(answering("another long password", "another long password")),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8)), "ravi exists");
+        assertTrue(run("create-admin").err().contains("--store is needed"));
+    }
+
+    @Test
+    void aStoreInUseIsNotOpenedTwice() throws Exception {
+        Path store = dir.resolve("store");
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main.Started started = serveStore(store, Optional.empty(), err);
+        try {
+            ByteArrayOutputStream second = new ByteArrayOutputStream();
+            assertEquals(1, serveStore(store, Optional.empty(), second).code());
+            assertTrue(second.toString(StandardCharsets.UTF_8).contains("failed to start the server"));
+        } finally {
+            started.context().orElseThrow().close();
+        }
     }
 }

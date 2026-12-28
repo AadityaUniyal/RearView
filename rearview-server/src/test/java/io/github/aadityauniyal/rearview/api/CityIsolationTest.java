@@ -44,7 +44,7 @@ import tools.jackson.databind.JsonNode;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CityIsolationTest {
 
-    /** The only endpoints that are not about one city. */
+    /** The only public endpoints that are not about one city; admin endpoints are guarded instead. */
     private static final Set<String> SERVER_WIDE = Set.of("/api/cities", "/api/health", "/api/engine/stats",
             "/error");
 
@@ -178,8 +178,9 @@ class CityIsolationTest {
         mappings.getHandlerMethods().keySet().forEach(info -> patterns.addAll(info.getPatternValues()));
         assertTrue(patterns.contains("/api/cities/{city}/live"), patterns.toString());
         for (String pattern : patterns) {
-            assertTrue(pattern.startsWith("/api/cities/{city}/") || SERVER_WIDE.contains(pattern),
-                    pattern + " is neither about one city nor listed as server-wide");
+            assertTrue(pattern.startsWith("/api/cities/{city}/") || pattern.startsWith("/api/admin/")
+                    || SERVER_WIDE.contains(pattern),
+                    pattern + " is neither about one city, nor for admins, nor listed as server-wide");
         }
     }
 }
