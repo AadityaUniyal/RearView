@@ -30,7 +30,7 @@ has feeds for.
 - [x] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
       missing trip ids and clock skew, and the true arrival times it used
 - [x] Poller per feed, with its own interval, timeout, backoff and request limit
-- [ ] Recorder: save each raw snapshot to `recordings/<feed>/` (compressed, git-ignored)
+- [x] Recorder: save each raw snapshot to `recordings/<feed>/` (compressed, git-ignored)
 - [ ] Feed health report: vehicles per snapshot, seconds between a vehicle's pings, share with trip ids,
       duplicates, and how many live trip ids the static GTFS matches
 - [ ] `docs/DATA.md`: what a feed must provide, and how each feed's licence is recorded
