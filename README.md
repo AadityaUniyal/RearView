@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Sediment now compacts: leveled compaction with snapshot-aware garbage collection, a compaction filter, age-based rewrites and write stalls, all crash-, model- and soak-tested (Phase 4 done). Next: feeds for any city, added by an admin, with a simulator for development (Phase 1). See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment is complete (Phases 2–4). RearView polls, records and grades any city's GTFS-Realtime feed, built and tested on a simulator (Phase 1 done). Next: storing pings in Sediment (Phase 5). See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 
@@ -24,11 +24,21 @@ It is built on **Sediment**, an LSM-tree storage engine written from scratch for
 Daily bus commuters deciding when to leave, and people who study or report on bus service in their city. It is not a
 live arrival-time app. Details and the assumptions still to test: [docs/USERS.md](docs/USERS.md).
 
+## Try it
+
+Needs Java 17 and Maven. No feed key is needed: the simulator makes up a city and its live feed.
+
+```bash
+mvn -q -pl rearview-server compile exec:java -Dexec.args="simulate --hours 2 --record recordings"
+mvn -q -pl rearview-server exec:java -Dexec.args="report --recordings recordings --feed simulated"
+```
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)
 - [Architecture and design](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Data, licences and the feed health report](docs/DATA.md)
 - [Development workflow](docs/WORKFLOW.md)
 
 ## Data

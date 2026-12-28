@@ -33,7 +33,7 @@ has feeds for.
 - [x] Recorder: save each raw snapshot to `recordings/<feed>/` (compressed, git-ignored)
 - [x] Feed health report: vehicles per snapshot, seconds between a vehicle's pings, share with trip ids,
       duplicates, and how many live trip ids the static GTFS matches
-- [ ] `docs/DATA.md`: what a feed must provide, and how each feed's licence is recorded
+- [x] `docs/DATA.md`: what a feed must provide, and how each feed's licence is recorded
 
 **Ends with:** a pipeline that polls, records and grades any GTFS-Realtime feed, tested on simulated feeds.
 
