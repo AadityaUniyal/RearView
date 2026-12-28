@@ -23,7 +23,7 @@ has feeds for.
 
 ## Phase 1: Feeds
 
-- [ ] `rearview-server` module with a `Feed` record: id, city, agency, static GTFS URL, live feed URL, how the
+- [x] `rearview-server` module with a `Feed` record: id, city, agency, static GTFS URL, live feed URL, how the
       key is sent, licence note, status
 - [ ] Parse GTFS-Realtime vehicle positions with the official bindings
 - [ ] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,

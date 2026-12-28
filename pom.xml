@@ -10,10 +10,11 @@
     <packaging>pom</packaging>
 
     <name>RearView</name>
-    <description>Historical bus reliability for Delhi, built on Sediment, an LSM-tree storage engine.</description>
+    <description>Historical bus reliability for any city with a live feed, built on Sediment, an LSM-tree storage engine.</description>
 
     <modules>
         <module>sediment</module>
+        <module>rearview-server</module>
     </modules>
 
     <properties>

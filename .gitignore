@@ -16,7 +16,7 @@ build/
 .DS_Store
 Thumbs.db
 
-# Secrets: the Open Transit Data API key lives in an environment variable or a local .env
+# Secrets: the master key that encrypts feed keys lives in an environment variable or a local .env
 .env
 .env.*
 !.env.example
