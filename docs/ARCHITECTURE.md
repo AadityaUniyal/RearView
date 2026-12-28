@@ -299,7 +299,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/cities` | cities with an active feed |
+| `GET /api/cities` | the cities served, by short name, with each one's time zone and number of routes |
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
@@ -320,7 +320,10 @@ that, once a write has succeeded, keeps each vehicle's latest ping. A vehicle qu
 it. Positions older than five minutes are not shown, as a bus that stopped reporting could be anywhere.
 
 All cities share one Sediment engine; their keys start with their feed numbers, so the engine's figures are the
-server's, not one city's.
+server's, not one city's. Every endpoint that returns a city's data has the city in its path, and a test reads
+the server's routes and fails on any other endpoint not listed as server-wide (the city list, health and engine
+statistics). Another serves two cities from one engine with the same route, stop and vehicle ids and checks that
+each endpoint answers for one city with that city's data only.
 
 The reliability endpoint ends its window at the feed's watermark, the end of the last finished hour, so it never
 shows an hour that could still change. Each weekday and hour cell pools the headways of every week in the window

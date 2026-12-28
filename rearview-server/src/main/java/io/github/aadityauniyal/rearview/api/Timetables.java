@@ -23,8 +23,13 @@ public class Timetables {
 
     /** The index of a city's current timetable, or 404 if the server does not serve the city. */
     public TimetableIndex index(String slug) {
-        StaticGtfs gtfs = city(slug).timetable().get();
-        return indexes.compute(slug, (k, held) -> held != null && held.gtfs() == gtfs ? held
+        return index(city(slug));
+    }
+
+    /** The index of a city's current timetable. */
+    public TimetableIndex index(City city) {
+        StaticGtfs gtfs = city.timetable().get();
+        return indexes.compute(city.slug(), (k, held) -> held != null && held.gtfs() == gtfs ? held
                 : new TimetableIndex(gtfs));
     }
 }

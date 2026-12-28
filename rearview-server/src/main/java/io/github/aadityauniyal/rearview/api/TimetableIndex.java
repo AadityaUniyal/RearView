@@ -4,6 +4,7 @@ import io.github.aadityauniyal.rearview.gtfs.Route;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.gtfs.StopTime;
 import io.github.aadityauniyal.rearview.gtfs.Trip;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -23,6 +24,8 @@ import java.util.TreeMap;
  * longer pattern, then to the one whose first trip id sorts first.
  */
 public final class TimetableIndex {
+
+    private static final ZoneId UTC = ZoneId.of("UTC");
 
     /** A route's stops in one direction. */
     public record Direction(int directionId, String headsign, List<String> stopIds) {
@@ -67,6 +70,11 @@ public final class TimetableIndex {
 
     public StaticGtfs gtfs() {
         return gtfs;
+    }
+
+    /** The zone the city's hours are counted in: its timetable's, or UTC where the timetable names none. */
+    public ZoneId zone() {
+        return gtfs.timezone().orElse(UTC);
     }
 
     /** Every route, by its name as people read it, with numbers in number order: 2 before 10. */

@@ -8,7 +8,6 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,7 +83,7 @@ public class ReliabilityController {
         if (!index.serves(routeId, stopId)) {
             throw new NotFoundException("no such stop on this route");
         }
-        ZoneId zone = index.gtfs().timezone().orElse(ZoneOffset.UTC);
+        ZoneId zone = index.zone();
         try {
             OptionalLong watermark = city.reliability().watermark(city.feed());
             if (watermark.isEmpty()) {

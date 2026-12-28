@@ -128,7 +128,7 @@ has feeds for.
 - [x] Vehicle track endpoint
 - [x] Live endpoint
 - [x] Engine stats endpoint
-- [ ] Every public endpoint scoped to a city
+- [x] Every public endpoint scoped to a city
 - [ ] Admin sign-in: the first admin is created at first start, passwords use a slow hash, sessions expire
 - [ ] Feed admin API: add, edit, test, pause and remove a feed, with validation
 - [ ] Feed keys encrypted at rest with a master key from the environment, never returned by the API or logged

@@ -50,6 +50,7 @@ the truth.
 ```bash
 mvn -q -pl rearview-server exec:java -Dexec.args="serve --port 8080 --simulated"
 curl localhost:8080/api/health
+curl localhost:8080/api/cities
 curl localhost:8080/api/cities/sim/routes
 curl localhost:8080/api/cities/sim/routes/R1/stops
 curl localhost:8080/api/cities/sim/routes/R1/stops/R1-S6/reliability?weeks=1
