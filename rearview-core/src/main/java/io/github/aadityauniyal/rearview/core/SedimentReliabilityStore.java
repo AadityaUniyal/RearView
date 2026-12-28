@@ -96,16 +96,12 @@ public final class SedimentReliabilityStore implements ReliabilityStore {
     public List<HourlySummary> summaries(int feed, String routeId, String stopId, long fromMillis, long toMillis)
             throws IOException {
         List<HourlySummary> out = new ArrayList<>();
-        long from = HourlySummary.hourOf(Math.max(0, fromMillis));
-        if (from < fromMillis) {
-            from += HourlySummary.HOUR_MILLIS;
-        }
-        if (from >= toMillis) {
+        if (fromMillis >= toMillis || toMillis <= 0) {
             return out;
         }
-        long to = HourlySummary.hourOf(toMillis - 1) + HourlySummary.HOUR_MILLIS;
-        try (Cursor cursor = db.scan(Keys.hourlySummariesFrom(feed, routeId, stopId, from),
-                Keys.hourlySummariesFrom(feed, routeId, stopId, to))) {
+        // Keys order by hour start, then direction, so [from, to) of hour starts is one range of keys.
+        try (Cursor cursor = db.scan(Keys.hourlySummariesFrom(feed, routeId, stopId, Math.max(0, fromMillis)),
+                Keys.hourlySummariesFrom(feed, routeId, stopId, toMillis))) {
             while (cursor.next()) {
                 out.add(ReliabilityCodec.decodeSummary(Keys.readHourlySummary(cursor.key()), cursor.value()));
             }

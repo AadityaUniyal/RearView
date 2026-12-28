@@ -134,6 +134,21 @@ public abstract class ReliabilityStoreContract {
     }
 
     @Test
+    public void hoursMayStartOnAnyQuarterHourAsLocalHoursDo() throws IOException {
+        long india = 3 * H + 30 * 60_000; // 09:00 IST is 03:30 UTC
+        try (ReliabilityStore store = open()) {
+            store.finishHour(1, india, List.of(arrival("R", "A", india + H - 1, "a", 0)),
+                    List.of(summary("R", "A", india, 0, 1)));
+            assertEquals(1, store.summaries(1, "R", "A", india, india + 1).size());
+            assertEquals(0, store.summaries(1, "R", "A", india + 1, 10 * H).size());
+            assertEquals(1, store.summaries(1, "R", "A", 3 * H, 4 * H).size());
+            assertEquals(OptionalLong.of(india + H), store.watermark(1));
+            assertThrows(IllegalArgumentException.class, () -> store.finishHour(1, india + 60_000, List.of(),
+                    List.of()));
+        }
+    }
+
+    @Test
     public void survivesClosingAndOpening() throws IOException {
         if (!persistent()) {
             return;

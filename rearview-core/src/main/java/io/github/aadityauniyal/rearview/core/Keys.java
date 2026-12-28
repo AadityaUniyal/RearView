@@ -63,10 +63,9 @@ public final class Keys {
                 .direction(directionId).bytes();
     }
 
-    /** The first summary key of a stop at or after an hour. */
-    public static byte[] hourlySummariesFrom(int feed, String routeId, String stopId, long hourStartMillis) {
-        return new Builder(feed, KeySpace.HOURLY_SUMMARIES).id(routeId).id(stopId).time(hour(hourStartMillis))
-                .bytes();
+    /** The first summary key of a stop for an hour starting at or after a time. */
+    public static byte[] hourlySummariesFrom(int feed, String routeId, String stopId, long millis) {
+        return new Builder(feed, KeySpace.HOURLY_SUMMARIES).id(routeId).id(stopId).time(millis).bytes();
     }
 
     /** Where a feed keeps its watermark. */
@@ -90,7 +89,7 @@ public final class Keys {
     }
 
     private static long hour(long millis) {
-        if (millis % 3_600_000 != 0) {
+        if (millis % HourlySummary.QUARTER_HOUR_MILLIS != 0) {
             throw new IllegalArgumentException("not the start of an hour: " + millis);
         }
         return millis;

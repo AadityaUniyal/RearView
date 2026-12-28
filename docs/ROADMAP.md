@@ -112,7 +112,7 @@ has feeds for.
 - [x] Stop arrival detection within a distance threshold
 - [x] Headways per route, direction and stop
 - [x] Average and excess wait
-- [ ] Hourly summaries with a watermark
+- [x] Hourly summaries with a watermark
 - [ ] Late pings mark their hour for recomputation
 - [ ] Check detected arrivals against the simulator's true arrival times
 

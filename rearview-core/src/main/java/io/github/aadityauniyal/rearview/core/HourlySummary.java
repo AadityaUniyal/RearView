@@ -17,12 +17,18 @@ public record HourlySummary(int feed, String routeId, int directionId, String st
 
     public static final long HOUR_MILLIS = 3_600_000;
 
+    /**
+     * Hours start on the hour of the feed's local time, which in UTC can be any quarter hour: India is five and a
+     * half hours ahead, Nepal five and three quarters. Every time zone's offset is a whole number of quarter hours.
+     */
+    public static final long QUARTER_HOUR_MILLIS = 900_000;
+
     public HourlySummary {
         Objects.requireNonNull(routeId, "routeId");
         Objects.requireNonNull(stopId, "stopId");
         Objects.requireNonNull(actual, "actual");
         Objects.requireNonNull(scheduled, "scheduled");
-        if (hourStartMillis < 0 || hourStartMillis % HOUR_MILLIS != 0) {
+        if (hourStartMillis < 0 || hourStartMillis % QUARTER_HOUR_MILLIS != 0) {
             throw new IllegalArgumentException("not the start of an hour: " + hourStartMillis);
         }
         if (arrivals < 0) {
@@ -30,8 +36,14 @@ public record HourlySummary(int feed, String routeId, int directionId, String st
         }
     }
 
-    /** The start of the hour a time falls in. */
+    /** The start of the UTC hour a time falls in. */
     public static long hourOf(long millis) {
-        return Math.floorDiv(millis, HOUR_MILLIS) * HOUR_MILLIS;
+        return hourOf(millis, 0);
+    }
+
+    /** The start of the hour a time falls in, for hours that start {@code offsetMillis} past each UTC hour. */
+    public static long hourOf(long millis, long offsetMillis) {
+        long offset = Math.floorMod(offsetMillis, HOUR_MILLIS);
+        return Math.floorDiv(millis - offset, HOUR_MILLIS) * HOUR_MILLIS + offset;
     }
 }

@@ -26,7 +26,8 @@ public final class ScheduledArrivals {
     /** GTFS stop times may run to 47:59:59, so a trip can still be running two service days after its date. */
     private static final int DAYS_BACK = 2;
 
-    private record Group(String routeId, int directionId, String stopId) {
+    /** A route and direction serving a stop. */
+    public record Group(String routeId, int directionId, String stopId) {
     }
 
     private record Call(String tripId, String serviceId, int sequence, int arrivalSeconds) {
@@ -57,6 +58,17 @@ public final class ScheduledArrivals {
             return Optional.empty();
         }
         return Optional.of(new ScheduledArrivals(gtfs, gtfs.timezone().get()));
+    }
+
+    /** Every route, direction and stop the timetable serves at least once in {@code [fromMillis, toMillis)}. */
+    public List<Group> servedBetween(long fromMillis, long toMillis) {
+        List<Group> out = new ArrayList<>();
+        for (Group group : calls.keySet()) {
+            if (!between(0, group.routeId(), group.directionId(), group.stopId(), fromMillis, toMillis).isEmpty()) {
+                out.add(group);
+            }
+        }
+        return out;
     }
 
     /**

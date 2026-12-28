@@ -33,6 +33,11 @@ public final class WaitCalculator {
         return timetable.isPresent();
     }
 
+    /** What the timetable serves in a span; empty without a usable timetable. */
+    public List<ScheduledArrivals.Group> servedBetween(long fromMillis, long toMillis) {
+        return timetable.map(t -> t.servedBetween(fromMillis, toMillis)).orElse(List.of());
+    }
+
     /**
      * The wait over {@code [fromMillis, toMillis)} at one stop for one route and direction. {@code arrivals}
      * must hold every arrival there from {@code fromMillis - maxGap} on; others are ignored.

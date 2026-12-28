@@ -26,7 +26,10 @@ public interface ReliabilityStore extends Closeable {
     List<StopArrival> arrivals(int feed, String routeId, String stopId, long fromMillis, long toMillis)
             throws IOException;
 
-    /** Summaries of a stop on a route for hours starting in the range, by hour and then direction. */
+    /**
+     * Summaries of a stop on a route for hours starting in the range, by hour and then direction. Hours start on
+     * the hour of the feed's local time; see {@link HourlySummary#QUARTER_HOUR_MILLIS}.
+     */
     List<HourlySummary> summaries(int feed, String routeId, String stopId, long fromMillis, long toMillis)
             throws IOException;
 
@@ -35,7 +38,7 @@ public interface ReliabilityStore extends Closeable {
 
     /** Checks that an hour's write holds only what belongs to it. */
     static void checkHour(int feed, long hourStartMillis, List<StopArrival> arrivals, List<HourlySummary> summaries) {
-        if (hourStartMillis < 0 || hourStartMillis % HourlySummary.HOUR_MILLIS != 0) {
+        if (hourStartMillis < 0 || hourStartMillis % HourlySummary.QUARTER_HOUR_MILLIS != 0) {
             throw new IllegalArgumentException("not the start of an hour: " + hourStartMillis);
         }
         for (StopArrival arrival : arrivals) {
