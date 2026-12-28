@@ -99,7 +99,7 @@ has feeds for.
 - [x] Key encoding for the four key spaces, each starting with the feed id, with ordering tests
 - [x] `PingStore` interface
 - [x] `SedimentPingStore`
-- [ ] Ingest: one atomic batch per snapshot, unchanged pings skipped
+- [x] Ingest: one atomic batch per snapshot, unchanged pings skipped
 - [ ] Retention per feed through a `CompactionFilter`
 - [ ] Replay recorded or simulated snapshots into the store at a chosen speed
 - [ ] `RocksDbPingStore` and `PostgresPingStore`, with the same tests

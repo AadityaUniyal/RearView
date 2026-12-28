@@ -15,6 +15,11 @@
     <description>Polls, records and grades GTFS-Realtime bus feeds added by an admin.</description>
 
     <dependencies>
+        <dependency>
+            <groupId>io.github.aadityauniyal</groupId>
+            <artifactId>rearview-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- MobilityData's official GTFS-Realtime bindings, generated from gtfs-realtime.proto (Apache-2.0). -->
         <dependency>
             <groupId>org.mobilitydata</groupId>
