@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,6 +40,9 @@ import java.util.function.Supplier;
  *
  * <p>Detection in an hour starts {@link #lookback} before it, so a bus already on its trip at the start of the
  * hour is followed from where it was; arrivals in that earlier stretch belong to the earlier hour and are dropped.
+ *
+ * <p>Pings that give no trip, whether or not they name a route, are put together by vehicle and placed on
+ * scheduled trips by a {@link TripMatcher} before detection, so buses that never report their trip still count.
  */
 public final class HourlySummarizer {
 
@@ -63,6 +67,7 @@ public final class HourlySummarizer {
 
     private StaticGtfs cachedFor;
     private ArrivalDetector detector;
+    private TripMatcher matcher;
     private WaitCalculator calculator;
     private long offsetMillis;
 
@@ -156,20 +161,28 @@ public final class HourlySummarizer {
         }
         long end = hourStartMillis + HOUR;
         StaticGtfs city = cachedFor;
+        long from = Math.max(0, hourStartMillis - lookback.toMillis());
         List<StopArrival> arrivals = new ArrayList<>();
+        // Pings that give no trip, from every route and from none, by vehicle: the trip matcher places them.
+        Map<String, List<Ping>> tripless = new LinkedHashMap<>();
+        for (Ping ping : pings.routePings(feed, "", from, end, Integer.MAX_VALUE)) {
+            tripless.computeIfAbsent(ping.vehicleId(), k -> new ArrayList<>()).add(ping);
+        }
         for (String routeId : city.routes().keySet()) {
             Map<String, List<Ping>> tracks = new LinkedHashMap<>();
-            for (Ping ping : pings.routePings(feed, routeId, Math.max(0, hourStartMillis - lookback.toMillis()), end,
-                    Integer.MAX_VALUE)) {
+            for (Ping ping : pings.routePings(feed, routeId, from, end, Integer.MAX_VALUE)) {
                 tracks.computeIfAbsent(ping.vehicleId(), k -> new ArrayList<>()).add(ping);
-            }
-            for (List<Ping> track : tracks.values()) {
-                for (StopArrival arrival : detector.detect(feed, track)) {
-                    if (arrival.arrivalMillis() >= hourStartMillis && arrival.arrivalMillis() < end) {
-                        arrivals.add(arrival);
-                    }
+                if (ping.tripId().isEmpty()) {
+                    tripless.computeIfAbsent(ping.vehicleId(), k -> new ArrayList<>()).add(ping);
                 }
             }
+            for (List<Ping> track : tracks.values()) {
+                keepInHour(detector.detect(feed, track), hourStartMillis, end, arrivals);
+            }
+        }
+        for (List<Ping> track : tripless.values()) {
+            track.sort(Comparator.comparingLong(Ping::timestampMillis));
+            keepInHour(detector.detect(feed, matcher.assign(track)), hourStartMillis, end, arrivals);
         }
 
         Map<ScheduledArrivals.Group, Integer> seen = new LinkedHashMap<>();
@@ -201,12 +214,21 @@ public final class HourlySummarizer {
         return new Result(hourStartMillis, arrivals.size(), summaries.size());
     }
 
-    /** Rebuilds the detector and timetable when the static GTFS has been reloaded. */
+    private static void keepInHour(List<StopArrival> found, long from, long to, List<StopArrival> into) {
+        for (StopArrival arrival : found) {
+            if (arrival.arrivalMillis() >= from && arrival.arrivalMillis() < to) {
+                into.add(arrival);
+            }
+        }
+    }
+
+    /** Rebuilds the detector, trip matcher and timetable when the static GTFS has been reloaded. */
     private void refresh() {
         StaticGtfs now = gtfs.get();
         if (now != cachedFor) {
             cachedFor = now;
             detector = new ArrivalDetector(now, radiusMetres);
+            matcher = new TripMatcher(now, radiusMetres);
             calculator = new WaitCalculator(now, maxGap);
             // Daylight saving moves clocks by whole hours, so the standard offset sets where hours start.
             offsetMillis = now.timezone().map(zone -> zone.getRules().getStandardOffset(Instant.now())

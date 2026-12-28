@@ -230,7 +230,7 @@ retention, export and removing a feed each work on a single range, and two citie
 | Key space | Key | Value | Answers |
 | --- | --- | --- | --- |
 | Pings by vehicle | `feedId u16, 0x01, vehicleId (u16 length + UTF-8), vehicleTimestamp u64 ms` | ping | "Where was bus X between 8 and 9?" |
-| Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?" |
+| Pings by route | `feedId u16, 0x02, routeId, timestamp u64, vehicleId` | empty | "Which buses ran route R today?"; an empty route id holds pings that name no route |
 | Stop arrivals | `feedId u16, 0x03, routeId, stopId, arrivalTime u64, vehicleId` | interpolated or seen, direction, stop sequence, trip | headways at a stop |
 | Hourly summaries | `feedId u16, 0x04, routeId, stopId, hourStart u64, direction u8` | arrivals and headway sums | the commuter view |
 | Feed state | `feedId u16, 0x05, 0x01` / `0x02, hourStart` / `0x03, hourStart` | watermark / what an hour wrote / late mark | finishing and recomputing hours |
@@ -269,6 +269,14 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
   is interpolated between the two either side of it. Such arrivals are stored as interpolated. Pings over 150 m
   from those lines, and pairs over five minutes apart, are not used; a trip's stops before its first match are
   not filled.
+- **Buses that give no trip:** their pings, which the route index keeps under the empty route id when they name
+  no route, are put together by vehicle. The stops each bus passes are matched to the timetable: a trip explains
+  a run of them when they are its stops in order, the bus is no more than 10 minutes early or 30 late at each, and
+  its lateness changes by at most 10 minutes from one to the next. The bus is put on the trip that explains the
+  most, at least three. If trips of two routes or directions explain as many, it is put on neither, so a bus on a
+  shared road is left out rather than counted on the wrong route; among one route's trips the closest timetable
+  wins. A ping that names a route but no trip is matched only to that route. A feed without a time zone is not
+  matched.
 - **Headway:** the time between consecutive arrivals of the same route and direction at the same stop. A gap over
   two hours is a break in service, not a headway.
 - **Average wait for a passenger who arrives at random:** `AWT = Σh² / (2 · Σh)` over the headways `h`, which is
@@ -349,7 +357,7 @@ because SSTables never change after they are written: copy the files listed in t
 
 The same recorded workload, replayed at 1×, 10× and 100× feed speed through `PingStore`, on Sediment, RocksDB
 (RocksJava, with Sediment's exact key layout) and Postgres (one row per ping, keyed by feed, vehicle and time, with
-a partial index on route and time). The report gives ingest throughput, p50 and p99
+an index on route and time). The report gives ingest throughput, p50 and p99
 latency for each query type, write and space amplification, disk use, recovery time after a crash, and the
 hardware used. Where RocksDB is faster, the report says so and explains why.
 

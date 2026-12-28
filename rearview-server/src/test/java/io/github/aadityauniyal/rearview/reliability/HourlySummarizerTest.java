@@ -8,6 +8,7 @@ import io.github.aadityauniyal.rearview.core.MemoryPingStore;
 import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.PingStore;
+import io.github.aadityauniyal.rearview.core.StopArrival;
 import io.github.aadityauniyal.rearview.core.WaitStats;
 import io.github.aadityauniyal.rearview.gtfs.Route;
 import io.github.aadityauniyal.rearview.gtfs.ServiceCalendar;
@@ -77,6 +78,10 @@ class HourlySummarizerTest {
         return out;
     }
 
+    static List<String> withoutTrips(List<StopArrival> arrivals) {
+        return arrivals.stream().map(a -> a.vehicleId() + "@" + a.stopId() + "@" + a.arrivalMillis()).toList();
+    }
+
     static HourlySummary find(MemoryReliabilityStore store, String stop, long hour) throws IOException {
         List<HourlySummary> found = store.summaries(1, "L", stop, hour, hour + H);
         assertEquals(1, found.size(), found.toString());
@@ -114,6 +119,36 @@ class HourlySummarizerTest {
         assertEquals(Optional.of(eight.actual()), eight.scheduled());
         HourlySummary seven = find(store, "S0", at(7, 0));
         assertEquals(5, seven.actual().headways(), "07:00 is the first bus of the day");
+    }
+
+    @Test
+    void busesThatGiveNoTripArePlacedOnTheTimetableAndCountTheSame() throws IOException {
+        StaticGtfs city = city();
+        Map<Integer, Integer> delays = Map.of(3, 120, 7, 540);
+        MemoryPingStore named = new MemoryPingStore();
+        named.write(pings(city, delays));
+        MemoryPingStore silent = new MemoryPingStore();
+        silent.write(pings(city, delays).stream().map(p -> new Ping(p.feed(), p.vehicleId(), p.timestampMillis(),
+                p.latitudeE6(), p.longitudeE6(), p.bearingCentidegrees(), p.speedCmPerSecond(),
+                p.vehicleId().equals("BUS-5") ? "L" : "", "", p.receivedAtMillis(), p.timestampFromHeader()))
+                .toList());
+        MemoryReliabilityStore fromNamed = new MemoryReliabilityStore();
+        MemoryReliabilityStore fromSilent = new MemoryReliabilityStore();
+        HourlySummarizer.withDefaults(1, named, fromNamed, () -> city).finishDueHours(
+                Instant.ofEpochMilli(at(9, 15)), at(7, 0));
+        HourlySummarizer.withDefaults(1, silent, fromSilent, () -> city).finishDueHours(
+                Instant.ofEpochMilli(at(9, 15)), at(7, 0));
+        for (String stop : List.of("S0", "S1", "S2")) {
+            assertEquals(withoutTrips(fromNamed.arrivals(1, "L", stop, 0, Long.MAX_VALUE)),
+                    withoutTrips(fromSilent.arrivals(1, "L", stop, 0, Long.MAX_VALUE)));
+            assertEquals(fromNamed.summaries(1, "L", stop, 0, Long.MAX_VALUE),
+                    fromSilent.summaries(1, "L", stop, 0, Long.MAX_VALUE));
+        }
+        assertEquals(6, find(fromSilent, "S0", at(8, 0)).arrivals());
+        // Nine minutes late, the 08:10 trip's bus is a minute from the 08:20's timetable and is put on that trip.
+        // Its arrival times, and so every headway, are the same.
+        assertEquals(List.of("L-8"), fromSilent.arrivals(1, "L", "S0", 0, Long.MAX_VALUE).stream()
+                .filter(a -> a.vehicleId().equals("BUS-7")).map(StopArrival::tripId).toList());
     }
 
     @Test
@@ -213,8 +248,8 @@ class HourlySummarizerTest {
             @Override
             public List<Ping> routePings(int feed, String routeId, long from, long to, int limit) {
                 List<Ping> read = memory.routePings(feed, routeId, from, to, limit);
-                if (armed[0]) {
-                    // The 08:20 trip's pings arrive just after the recomputation has read the hour.
+                if (armed[0] && routeId.equals("L")) {
+                    // The 08:20 trip's pings arrive just after the recomputation has read the hour's route.
                     armed[0] = false;
                     try {
                         LateHourMarker marker = new LateHourMarker(1, store, summarizer[0]::hourOf);

@@ -116,6 +116,7 @@ has feeds for.
 - [x] Late pings mark their hour for recomputation
 - [x] Check detected arrivals against the simulator's true arrival times
 - [x] Fill stops passed between pings by interpolating along the route, measured with the same check
+- [x] Tie buses that give no trip to a scheduled trip by their stop visits, measured with the same check
 
 **Ends with:** wait figures whose error against known arrivals is measured.
 

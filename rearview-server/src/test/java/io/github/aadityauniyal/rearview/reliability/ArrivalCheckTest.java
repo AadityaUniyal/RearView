@@ -38,14 +38,16 @@ class ArrivalCheckTest {
     @Test
     void aMessyFeedMissesBusesAndThatMakesWaitsLookLonger() throws IOException {
         ArrivalCheck.Report report = ArrivalCheck.run(CITY, SimulationOptions.messy(5, DAY), 10);
-        // Measured: precision 100%, recall 94.9% among buses that give their trip, |error| median 13 s.
+        // Measured: precision 100%, recall 94.9% among buses that give their trip, |error| median 14 s.
         assertTrue(report.precision() >= 0.99, report.toText());
         assertTrue(report.recallWithTripId() >= 0.93, report.toText());
         assertTrue(report.absoluteTimingError().median() <= 15, report.toText());
-        // Measured: +43%. Each missed bus joins two headways into one long one, which the average wait weighs
-        // by its square. The misses are buses that never give their trip, and the first and last stops of trips,
-        // which filling between pings cannot reach.
-        assertTrue(report.pooledWaitError() > 0 && report.pooledWaitError() < 0.5, report.toText());
+        // Measured: the trip matcher finds 91.3% of the arrivals of buses that never give their trip.
+        assertTrue(report.recallWithoutTripId() >= 0.85, report.toText());
+        // Measured: +18.7%, from +42.8% before trip-less buses were matched. Each missed bus joins two headways
+        // into one long one, which the average wait weighs by its square. What is left is mostly the first and
+        // last stops of trips.
+        assertTrue(report.pooledWaitError() > 0 && report.pooledWaitError() < 0.3, report.toText());
     }
 
     @Test

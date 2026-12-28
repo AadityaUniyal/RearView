@@ -11,7 +11,7 @@ for a real feed are added here once that feed runs (Phase 10 of the [roadmap](RO
 | A static GTFS zip with `routes.txt`, `stops.txt`, `trips.txt` and `stop_times.txt` | Stops and timetables to detect arrivals against |
 | A GTFS-Realtime feed of vehicle positions, as whole snapshots (`FULL_DATASET`) | Where each bus is; differential feeds are flagged in the health report |
 | For each vehicle: a vehicle id or label, and a position | Pings without either are dropped and counted |
-| Strongly wanted: the trip id, and the vehicle's own timestamp | Without a trip id a bus cannot be tied to a route; without a timestamp it is left out of the timing figures |
+| Strongly wanted: the trip id, and the vehicle's own timestamp | Without a trip id a bus is placed on a trip only from the stops it passes and when, which fails where routes share a road; without a timestamp it is left out of the timing figures |
 
 The feed is fetched over HTTP or HTTPS. Its key, if it needs one, goes in a query parameter or a header, as the
 admin sets for that feed. Redirects are not followed, because one could carry the key to another host; the
