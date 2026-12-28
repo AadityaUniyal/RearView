@@ -42,6 +42,28 @@ class MainTest {
     }
 
     @Test
+    void replaysARecordingIntoAStoreAndReadsATrackBack() {
+        Path recordings = dir.resolve("recordings");
+        Path store = dir.resolve("store");
+        assertEquals(0, run("simulate", "--hours", "1", "--record", recordings.toString()).code());
+        Run replay = run("replay", "--recordings", recordings.toString(), "--feed", Main.SIMULATED_FEED, "--store",
+                store.toString(), "--feed-number", "4");
+        assertEquals(0, replay.code(), replay.err());
+        assertTrue(replay.out().startsWith("Replayed 360 snapshots (0 not GTFS-Realtime, 0 damaged files) as feed 4"),
+                replay.out());
+        assertTrue(replay.out().contains("Engine: files per level"), replay.out());
+
+        Run track = run("track", "--store", store.toString(), "--vehicle", "SIM-0001", "--feed-number", "4",
+                "--limit", "5");
+        assertEquals(0, track.code(), track.err());
+        assertTrue(track.out().startsWith("5 pings of SIM-0001"), track.out());
+        Run otherFeed = run("track", "--store", store.toString(), "--vehicle", "SIM-0001", "--feed-number", "5");
+        assertTrue(otherFeed.out().startsWith("0 pings of SIM-0001"), otherFeed.out());
+        assertEquals(2, run("replay", "--recordings", recordings.toString(), "--feed", "simulated").code());
+        assertEquals(2, run("track", "--store", store.toString(), "--vehicle", "v", "--feed-number", "70000").code());
+    }
+
+    @Test
     void pollsTheSimulatorOnTheWallClock() {
         Run polled = run("poll-simulated", "--seconds", "6", "--record", dir.toString());
         assertEquals(0, polled.code(), polled.err());

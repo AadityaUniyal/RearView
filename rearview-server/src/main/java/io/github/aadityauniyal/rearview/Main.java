@@ -1,5 +1,7 @@
 package io.github.aadityauniyal.rearview;
 
+import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.core.SedimentPingStore;
 import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
@@ -7,6 +9,8 @@ import io.github.aadityauniyal.rearview.gtfs.GtfsReader;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.health.FeedHealth;
 import io.github.aadityauniyal.rearview.health.FeedHealthMeter;
+import io.github.aadityauniyal.rearview.ingest.Ingester;
+import io.github.aadityauniyal.rearview.ingest.Replayer;
 import io.github.aadityauniyal.rearview.poll.FeedPoller;
 import io.github.aadityauniyal.rearview.poll.PollingService;
 import io.github.aadityauniyal.rearview.poll.SimulatedFeedSource;
@@ -27,6 +31,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -41,6 +46,10 @@ import java.util.Optional;
  *     Runs the real poller against the simulator on the wall clock for N seconds.
  * report          --recordings DIR --feed ID [--gtfs ZIP]
  *     Prints the health of a recorded feed.
+ * replay          --recordings DIR --feed ID --store DIR [--feed-number N] [--speed X]
+ *     Replays a recorded feed into a Sediment store; speed 0 is as fast as possible.
+ * track           --store DIR --vehicle ID [--feed-number N] [--limit N]
+ *     Prints a vehicle's stored pings.
  * </pre>
  */
 public final class Main {
@@ -65,6 +74,8 @@ public final class Main {
                 case "simulate" -> simulate(options, out);
                 case "poll-simulated" -> pollSimulated(options, out);
                 case "report" -> report(options, out);
+                case "replay" -> replay(options, out);
+                case "track" -> track(options, out);
                 default -> {
                     err.println("unknown command: " + args[0]);
                     err.println(usage());
@@ -86,7 +97,9 @@ public final class Main {
         return "usage: simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"
-                + "       report --recordings DIR --feed ID [--gtfs ZIP]";
+                + "       report --recordings DIR --feed ID [--gtfs ZIP]\n"
+                + "       replay --recordings DIR --feed ID --store DIR [--feed-number N] [--speed X]\n"
+                + "       track --store DIR --vehicle ID [--feed-number N] [--limit N]";
     }
 
     private static Map<String, String> options(String[] args) {
@@ -205,26 +218,97 @@ public final class Main {
     }
 
     private static void report(Map<String, String> options, PrintStream out) throws IOException {
-        String recordings = options.get("recordings");
-        String feed = options.get("feed");
-        if (recordings == null || feed == null) {
-            throw new IllegalArgumentException("report needs --recordings and --feed");
-        }
+        Path feedDirectory = checkedFeedDirectory(options);
         Optional<StaticGtfs> gtfs = Optional.empty();
         if (options.containsKey("gtfs")) {
             gtfs = Optional.of(new GtfsReader().read(Path.of(options.get("gtfs"))));
         }
         FeedHealthMeter meter = new FeedHealthMeter();
-        SnapshotRecorder layout = new SnapshotRecorder(Path.of(recordings));
-        // The feed id is checked by building a Feed, so it cannot point outside the recordings directory.
-        Feed checked = new Feed(feed, "-", "-", URI.create("https://example.org/"), URI.create("https://example.org/"),
-                KeyPlacement.NONE, "", Feed.MIN_POLL_INTERVAL, "", FeedStatus.PAUSED);
-        RecordingReader.Result result = RecordingReader.readFeed(layout.feedDirectory(checked.id()),
+        RecordingReader.Result result = RecordingReader.readFeed(feedDirectory,
                 s -> meter.add(s.fetchedAt(), s.bytes()));
-        out.printf("Read %d snapshots of %s%s%n%n", result.snapshots(), feed,
+        out.printf("Read %d snapshots of %s%s%n%n", result.snapshots(), options.get("feed"),
                 result.damaged() > 0 ? " (" + result.damaged() + " files with a damaged tail)" : "");
         FeedHealth health = meter.result(gtfs);
         out.print(health.toText());
+    }
+
+    /** The feed id is checked by building a Feed, so it cannot point outside the recordings directory. */
+    private static Path checkedFeedDirectory(Map<String, String> options) {
+        String recordings = options.get("recordings");
+        String feed = options.get("feed");
+        if (recordings == null || feed == null) {
+            throw new IllegalArgumentException("--recordings and --feed are needed");
+        }
+        Feed checked = new Feed(feed, "-", "-", URI.create("https://example.org/"), URI.create("https://example.org/"),
+                KeyPlacement.NONE, "", Feed.MIN_POLL_INTERVAL, "", FeedStatus.PAUSED);
+        return new SnapshotRecorder(Path.of(recordings)).feedDirectory(checked.id());
+    }
+
+    private static int feedNumber(Map<String, String> options) {
+        long number = number(options, "feed-number", 1);
+        if (number < 0 || number > Ping.MAX_FEED) {
+            throw new IllegalArgumentException("--feed-number must be 0 to 65535");
+        }
+        return (int) number;
+    }
+
+    private static Path store(Map<String, String> options) {
+        String store = options.get("store");
+        if (store == null) {
+            throw new IllegalArgumentException("--store is needed");
+        }
+        return Path.of(store);
+    }
+
+    private static void replay(Map<String, String> options, PrintStream out) throws IOException {
+        Path feedDirectory = checkedFeedDirectory(options);
+        double speed;
+        try {
+            speed = Double.parseDouble(options.getOrDefault("speed", "0"));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("--speed must be a number");
+        }
+        int feed = feedNumber(options);
+        try (SedimentPingStore store = SedimentPingStore.open(store(options),
+                io.github.aadityauniyal.sediment.Options.defaults()
+                        .withSyncMode(io.github.aadityauniyal.sediment.SyncMode.NONE))) {
+            Replayer replayer = new Replayer(new Ingester(store, feed), speed);
+            RecordingReader.Result read = RecordingReader.readFeed(feedDirectory, s -> {
+                try {
+                    replayer.accept(s);
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            store.sync();
+            Replayer.Stats stats = replayer.stats();
+            out.printf("Replayed %d snapshots (%d not GTFS-Realtime, %d damaged files) as feed %d in %.1f s%n",
+                    stats.snapshots(), stats.unparseable(), read.damaged(), feed, stats.elapsed().toNanos() / 1e9);
+            out.printf("Stored %d pings, skipped %d unchanged: %.0f pings per second%n", stats.written(),
+                    stats.unchanged(), stats.pingsPerSecond());
+            out.println("Engine: " + store.engine().stats());
+        } catch (java.io.UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static void track(Map<String, String> options, PrintStream out) throws IOException {
+        String vehicle = options.get("vehicle");
+        if (vehicle == null) {
+            throw new IllegalArgumentException("--vehicle is needed");
+        }
+        long limit = number(options, "limit", 20);
+        try (SedimentPingStore store = SedimentPingStore.open(store(options),
+                io.github.aadityauniyal.sediment.Options.defaults())) {
+            List<Ping> pings = store.vehicleTrack(feedNumber(options), vehicle, 0, Long.MAX_VALUE,
+                    (int) Math.max(1, Math.min(limit, 100_000)));
+            out.printf("%d pings of %s%n", pings.size(), vehicle);
+            for (Ping ping : pings) {
+                out.printf("%s  %.6f, %.6f  route %s  trip %s%n", Instant.ofEpochMilli(ping.timestampMillis()),
+                        ping.latitude(), ping.longitude(), ping.routeId().isEmpty() ? "-" : ping.routeId(),
+                        ping.tripId().isEmpty() ? "-" : ping.tripId());
+            }
+        }
     }
 
     private static Feed simulatedFeed() {
