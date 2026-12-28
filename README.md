@@ -47,6 +47,13 @@ mvn -q -pl rearview-server exec:java -Dexec.args="check-arrivals"
 `check-arrivals` runs a simulated day through the whole pipeline and prints how well arrivals and waits match
 the truth.
 
+```bash
+mvn -q -pl rearview-server exec:java -Dexec.args="serve --port 8080"
+curl localhost:8080/api/health
+```
+
+`serve` runs the web server with the REST API under `/api`, until it is stopped with Ctrl-C.
+
 ## Docs
 
 - [Users and problem](docs/USERS.md)

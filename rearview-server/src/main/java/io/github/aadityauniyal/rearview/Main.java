@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.rearview;
 
+import io.github.aadityauniyal.rearview.api.RearViewApplication;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.SedimentPingStore;
 import io.github.aadityauniyal.rearview.feed.Feed;
@@ -37,9 +38,11 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Command line entry point, until the server and admin pages exist.
+ * Command line entry point: the web server, and tools for working with feeds and recordings.
  *
  * <pre>
+ * serve           [--port N]
+ *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080.
  * simulate        [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H]
  *                 [--poll-seconds S] [--clean] [--record DIR]
  *     Polls a simulated city's feed in simulated time, as fast as it can, and prints its health.
@@ -63,7 +66,44 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("serve")) {
+            int code = serve(args, System.err);
+            if (code != 0) {
+                System.exit(code);
+            }
+            // The web server's threads keep the JVM running until it is stopped.
+            return;
+        }
         System.exit(run(args, System.out, System.err));
+    }
+
+    /** Starts the web server and returns while it runs; nonzero if it could not start. */
+    static int serve(String[] args, PrintStream err) {
+        int port;
+        try {
+            Map<String, String> options = options(args);
+            for (String name : options.keySet()) {
+                if (!name.equals("port")) {
+                    throw new IllegalArgumentException("serve does not take --" + name);
+                }
+            }
+            long value = number(options, "port", 8080);
+            if (value < 0 || value > 65_535) {
+                throw new IllegalArgumentException("--port must be 0 to 65535: " + value);
+            }
+            port = (int) value;
+        } catch (IllegalArgumentException e) {
+            err.println(e.getMessage());
+            err.println(usage());
+            return 2;
+        }
+        try {
+            RearViewApplication.start(port);
+            return 0;
+        } catch (RuntimeException e) {
+            err.println("failed to start the server: " + e.getMessage());
+            return 1;
+        }
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
@@ -74,6 +114,9 @@ public final class Main {
         try {
             Map<String, String> options = options(args);
             switch (args[0]) {
+                case "serve" -> {
+                    return serve(args, err);
+                }
                 case "simulate" -> simulate(options, out);
                 case "poll-simulated" -> pollSimulated(options, out);
                 case "report" -> report(options, out);
@@ -98,7 +141,8 @@ public final class Main {
     }
 
     private static String usage() {
-        return "usage: simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
+        return "usage: serve [--port N]\n"
+                + "       simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"
                 + "       report --recordings DIR --feed ID [--gtfs ZIP]\n"

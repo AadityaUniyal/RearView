@@ -122,7 +122,7 @@ has feeds for.
 
 ## Phase 7: REST API
 
-- [ ] Spring Boot web layer and `/api/health`
+- [x] Spring Boot web layer and `/api/health`
 - [ ] Routes and stops endpoints
 - [ ] Reliability endpoint
 - [ ] Vehicle track endpoint

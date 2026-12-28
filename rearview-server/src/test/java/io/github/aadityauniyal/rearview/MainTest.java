@@ -90,4 +90,13 @@ class MainTest {
         assertEquals(2, escape.code());
         assertTrue(escape.err().contains("feed id must be"));
     }
+
+    @Test
+    void serveRefusesBadOptionsBeforeStartingAnything() {
+        assertEquals(2, run("serve", "--port", "70000").code());
+        assertEquals(2, run("serve", "--port", "-1").code());
+        assertEquals(2, run("serve", "--seed", "1").code());
+        assertTrue(run("serve", "--port", "x").err().contains("--port must be a whole number"));
+        assertTrue(run().err().contains("serve [--port N]"));
+    }
 }

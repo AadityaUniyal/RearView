@@ -14,6 +14,29 @@
     <name>RearView server</name>
     <description>Polls, records and grades GTFS-Realtime bus feeds added by an admin.</description>
 
+    <properties>
+        <spring-boot.version>4.2.1</spring-boot.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Kept at the version the GTFS-Realtime bindings were generated with, not Spring's choice. -->
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java</artifactId>
+                <version>4.34.0</version>
+            </dependency>
+            <!-- Versions for the web layer, only in this module so the engine and stores stay as they are. -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <dependency>
             <groupId>io.github.aadityauniyal</groupId>
@@ -26,9 +49,19 @@
             <artifactId>gtfs-realtime-bindings</artifactId>
             <version>0.2.0</version>
         </dependency>
+        <!-- The REST API: Spring MVC on embedded Tomcat, JSON by Jackson. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
