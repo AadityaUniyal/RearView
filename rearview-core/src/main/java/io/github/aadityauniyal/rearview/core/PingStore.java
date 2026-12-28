@@ -15,7 +15,8 @@ public interface PingStore extends Closeable {
 
     /**
      * Stores the pings of one snapshot as one atomic write: after a crash either all of them are there or none.
-     * Each ping goes into both the vehicle space and, if it has a route, the route index.
+     * Each ping goes into both the vehicle space and the route index; a ping that names no route is indexed under
+     * the empty route id, so pings of buses that give no route can still be found by time.
      */
     void write(List<Ping> pings) throws IOException;
 
@@ -25,7 +26,8 @@ public interface PingStore extends Closeable {
 
     /**
      * Pings on one route in a time range, from every vehicle, oldest first, at most {@code limit}. Pings at the
-     * same time come in no promised order. A ping that was rewritten onto another route is not returned.
+     * same time come in no promised order. A ping that was rewritten onto another route is not returned. An empty
+     * {@code routeId} returns the pings that name no route.
      */
     List<Ping> routePings(int feed, String routeId, long fromMillis, long toMillis, int limit) throws IOException;
 

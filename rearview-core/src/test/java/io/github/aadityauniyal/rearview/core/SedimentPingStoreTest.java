@@ -43,7 +43,7 @@ class SedimentPingStoreTest extends PingStoreContract {
         List<Ping> pings = new ArrayList<>();
         int size = 1 + random.nextInt(8);
         for (int i = 0; i < size; i++) {
-            pings.add(ping(1, "v" + random.nextInt(20), index * 10_000L + i, random.nextBoolean() ? "R" : "S"));
+            pings.add(ping(1, "v" + random.nextInt(20), index * 10_000L + i, new String[] {"R", "S", ""}[random.nextInt(3)]));
         }
         return pings;
     }

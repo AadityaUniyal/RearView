@@ -60,7 +60,8 @@ public abstract class PingStoreContract {
                     store.routePings(1, "R", 0, 2000, 100));
             assertEquals(List.of(ping(1, "a", 1000, "R")), store.routePings(1, "R", 0, 2000, 1));
             assertEquals(List.of(ping(2, "e", 1100, "R")), store.routePings(2, "R", 0, 9000, 100));
-            assertEquals(List.of(), store.routePings(1, "", 0, 9000, 100));
+            // Pings that name no route are found under the empty route id.
+            assertEquals(List.of(ping(1, "d", 1300, "")), store.routePings(1, "", 0, 9000, 100));
         }
     }
 
@@ -74,6 +75,12 @@ public abstract class PingStoreContract {
             assertEquals(List.of(ping(1, "a", 1000, "S")), store.vehicleTrack(1, "a", 0, 9000, 100));
             assertEquals(List.of(), store.routePings(1, "R", 0, 9000, 100));
             assertEquals(List.of(ping(1, "a", 1000, "S")), store.routePings(1, "S", 0, 9000, 100));
+            store.write(List.of(ping(1, "a", 1000, "")));
+            assertEquals(List.of(), store.routePings(1, "S", 0, 9000, 100));
+            assertEquals(List.of(ping(1, "a", 1000, "")), store.routePings(1, "", 0, 9000, 100));
+            store.write(List.of(ping(1, "a", 1000, "R")));
+            assertEquals(List.of(), store.routePings(1, "", 0, 9000, 100));
+            assertEquals(List.of(ping(1, "a", 1000, "R")), store.routePings(1, "R", 0, 9000, 100));
         }
     }
 

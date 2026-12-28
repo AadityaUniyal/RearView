@@ -49,8 +49,7 @@ public final class MemoryPingStore implements PingStore {
         List<Ping> matching = new ArrayList<>();
         for (Map.Entry<Id, Ping> e : pings.entrySet()) {
             Ping ping = e.getValue();
-            if (ping.feed() == feed && ping.routeId().equals(routeId) && !routeId.isEmpty()
-                    && ping.timestampMillis() >= fromMillis && ping.timestampMillis() < toMillis) {
+            if (ping.feed() == feed && ping.routeId().equals(routeId) && ping.timestampMillis() >= fromMillis && ping.timestampMillis() < toMillis) {
                 matching.add(ping);
             }
         }

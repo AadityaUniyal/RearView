@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * Pings in a Postgres table, the way most teams would store them: one row per ping, keyed by feed, vehicle and
- * time, and a partial index on route and time for route queries. The table and index are created in the
+ * time, and an index on route and time for route queries. The table and index are created in the
  * connection's current schema if they are missing.
  *
  * <p>Ids are stored with the {@code "C"} collation, so they sort by their bytes as in the key-value stores. A
@@ -42,7 +42,7 @@ public final class PostgresPingStore implements PingStore {
                 ts_from_header boolean NOT NULL,
                 PRIMARY KEY (feed, vehicle_id, ts)
             );
-            CREATE INDEX IF NOT EXISTS pings_by_route ON pings (feed, route_id, ts) WHERE route_id <> ''
+            CREATE INDEX IF NOT EXISTS pings_by_route_and_time ON pings (feed, route_id, ts)
             """;
 
     private static final String UPSERT = """
@@ -63,7 +63,7 @@ public final class PostgresPingStore implements PingStore {
             + " WHERE feed = ? AND vehicle_id = ? AND ts >= ? AND ts < ? ORDER BY ts LIMIT ?";
 
     private static final String ROUTE = "SELECT " + COLUMNS + " FROM pings"
-            + " WHERE feed = ? AND route_id = ? AND route_id <> '' AND ts >= ? AND ts < ?"
+            + " WHERE feed = ? AND route_id = ? AND ts >= ? AND ts < ?"
             + " ORDER BY ts, vehicle_id LIMIT ?";
 
     private final Connection connection;
@@ -131,7 +131,7 @@ public final class PostgresPingStore implements PingStore {
     @Override
     public synchronized List<Ping> routePings(int feed, String routeId, long fromMillis, long toMillis, int limit)
             throws IOException {
-        if (routeId.isEmpty() || fromMillis >= toMillis || limit <= 0) {
+        if (fromMillis >= toMillis || limit <= 0) {
             return new ArrayList<>();
         }
         return query(ROUTE, feed, routeId, fromMillis, toMillis, limit);

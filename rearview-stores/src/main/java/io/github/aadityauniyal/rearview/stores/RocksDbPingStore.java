@@ -71,10 +71,8 @@ public final class RocksDbPingStore implements PingStore {
             for (Ping ping : pings) {
                 batch.put(Keys.vehiclePing(ping.feed(), ping.vehicleId(), ping.timestampMillis()),
                         PingCodec.encodeValue(ping));
-                if (ping.hasRoute()) {
-                    batch.put(Keys.routePing(ping.feed(), ping.routeId(), ping.timestampMillis(), ping.vehicleId()),
-                            EMPTY);
-                }
+                batch.put(Keys.routePing(ping.feed(), ping.routeId(), ping.timestampMillis(), ping.vehicleId()),
+                        EMPTY);
             }
             db.write(writeOptions, batch);
         } catch (RocksDBException e) {
@@ -105,7 +103,7 @@ public final class RocksDbPingStore implements PingStore {
     public List<Ping> routePings(int feed, String routeId, long fromMillis, long toMillis, int limit)
             throws IOException {
         List<Ping> out = new ArrayList<>();
-        if (routeId.isEmpty() || fromMillis >= toMillis || limit <= 0) {
+        if (fromMillis >= toMillis || limit <= 0) {
             return out;
         }
         byte[] end = Keys.routePingsFrom(feed, routeId, toMillis);

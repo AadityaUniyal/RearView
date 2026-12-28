@@ -11,9 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Pings in Sediment. Each ping is one entry in the vehicle space, holding the ping, and, if it has a route, one
- * empty entry in the route index that points to it by vehicle and time. Both go in one {@link WriteBatch}, so a
- * crash never leaves one without the other.
+ * Pings in Sediment. Each ping is one entry in the vehicle space, holding the ping, and one empty entry in the
+ * route index, under its route or the empty route id if it names none, that points to it by vehicle and time.
+ * Both go in one {@link WriteBatch}, so a crash never leaves one without the other.
  *
  * <p>A route query scans the index and reads each ping it points to, both from one snapshot so a concurrent
  * write cannot slip between them. If a ping was rewritten onto another route, its old index entry is still
@@ -48,10 +48,7 @@ public final class SedimentPingStore implements PingStore {
         for (Ping ping : pings) {
             batch.put(Keys.vehiclePing(ping.feed(), ping.vehicleId(), ping.timestampMillis()),
                     PingCodec.encodeValue(ping));
-            if (ping.hasRoute()) {
-                batch.put(Keys.routePing(ping.feed(), ping.routeId(), ping.timestampMillis(), ping.vehicleId()),
-                        EMPTY);
-            }
+            batch.put(Keys.routePing(ping.feed(), ping.routeId(), ping.timestampMillis(), ping.vehicleId()), EMPTY);
         }
         db.write(batch);
     }
@@ -77,7 +74,7 @@ public final class SedimentPingStore implements PingStore {
     public List<Ping> routePings(int feed, String routeId, long fromMillis, long toMillis, int limit)
             throws IOException {
         List<Ping> out = new ArrayList<>();
-        if (routeId.isEmpty() || fromMillis >= toMillis || limit <= 0) {
+        if (fromMillis >= toMillis || limit <= 0) {
             return out;
         }
         try (Snapshot snapshot = db.snapshot();
