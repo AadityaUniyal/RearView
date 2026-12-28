@@ -53,8 +53,13 @@ git config user.email
 | Kind | When it runs |
 | --- | --- |
 | Unit, model-based, crash and corruption tests | every `mvn verify` and every push |
+| `PostgresPingStore` against a real Postgres | every push (a CI service container); locally when `REARVIEW_TEST_POSTGRES_URL` is set |
 | Long soak runs | nightly in CI |
 | Benchmarks | by hand, with results and hardware written to `docs/EVALUATION.md` |
+
+To run the Postgres tests locally, point the variable at a database you can throw away, for example
+`jdbc:postgresql://localhost:5432/rearview_test?user=rearview`. Each test makes its own schema and drops it after.
+Use a local user that needs no password, rather than putting a password in the URL.
 
 Seeded tests print their seed when they fail. A failure is reproduced by rerunning with that seed, then the seed
 is added to the regular tests so the bug cannot return.

@@ -26,6 +26,12 @@
             <artifactId>rocksdbjni</artifactId>
             <version>11.14.0</version>
         </dependency>
+        <!-- BSD-2-Clause. -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.15</version>
+        </dependency>
         <dependency>
             <groupId>io.github.aadityauniyal</groupId>
             <artifactId>rearview-core</artifactId>
