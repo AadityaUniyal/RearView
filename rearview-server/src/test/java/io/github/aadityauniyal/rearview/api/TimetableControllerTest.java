@@ -132,6 +132,26 @@ class TimetableControllerTest {
         assertEquals(1, api.get("/api/cities/test-city/routes").json().get("routes").size());
     }
 
+    @Test
+    void anIdWithASlashStaysOneId() {
+        StaticGtfs old = timetable.get();
+        Map<String, Route> routes = new HashMap<>(old.routes());
+        routes.put("534/A", new Route("534/A", "534A", "", 3));
+        Map<String, Trip> trips = new HashMap<>(old.trips());
+        Map<String, List<StopTime>> times = new HashMap<>(old.stopTimes());
+        add(trips, times, new Trip("534-a", "534/A", "D", 0, "To S2"), "S1", "S2");
+        timetable.set(new StaticGtfs(routes, old.stops(), trips, times, Map.of()));
+
+        Api.Answer answer = api.get("/api/cities/test-city/routes/534%2FA/stops");
+        assertEquals(200, answer.status(), answer.body());
+        assertEquals("534/A", answer.json().get("routeId").asString());
+        assertEquals(List.of("S1", "S2"), ids(answer.json().get("directions").get(0).get("stops")));
+        assertEquals(404, api.get("/api/cities/test-city/routes/534/A/stops").status(), "a bare slash splits");
+        Api.Answer unknown = api.get("/api/cities/test-city/routes/no%2Fsuch/stops");
+        assertEquals(404, unknown.status());
+        assertEquals("no such route", unknown.json().get("error").asString());
+    }
+
     private City namedCity(String slug, String name, int feed) {
         return new City(slug, name, feed, timetable::get, new MemoryPingStore(), new MemoryReliabilityStore(),
                 new LatestPositions(feed));

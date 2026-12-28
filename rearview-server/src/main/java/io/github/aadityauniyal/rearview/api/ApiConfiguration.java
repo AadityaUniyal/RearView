@@ -7,6 +7,9 @@ import io.github.aadityauniyal.rearview.admin.PasswordHasher;
 import io.github.aadityauniyal.rearview.admin.Sessions;
 import io.github.aadityauniyal.rearview.admin.SignInThrottle;
 import java.time.Clock;
+import org.apache.tomcat.util.buf.EncodedSolidusHandling;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -46,5 +49,17 @@ public class ApiConfiguration {
     @Bean
     public FeedTester feedTester(Clock clock) {
         return FeedTester.http(clock);
+    }
+
+    /**
+     * GTFS ids can hold a slash ("534/A"), which a client sends as %2F inside one path segment. Tomcat refuses
+     * such paths by default. Passed through, Spring matches paths segment by segment and decodes each variable, so
+     * the slash stays inside its id and never splits the path; the admin guard matches the same way, so an encoded
+     * slash cannot reach an admin endpoint around it.
+     */
+    @Bean
+    public WebServerFactoryCustomizer<TomcatServletWebServerFactory> encodedSlashesInIds() {
+        return factory -> factory.addConnectorCustomizers(connector ->
+                connector.setEncodedSolidusHandling(EncodedSolidusHandling.PASS_THROUGH.getValue()));
     }
 }

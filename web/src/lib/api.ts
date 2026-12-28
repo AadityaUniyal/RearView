@@ -62,3 +62,40 @@ export async function cities(init?: RequestInit, fetchImpl?: typeof fetch): Prom
 export function segment(value: string): string {
   return encodeURIComponent(value);
 }
+
+export type Route = {
+  id: string;
+  /** What to put on a button: the short name, else the long name, else the id. */
+  name: string;
+  shortName: string;
+  longName: string;
+  type: number;
+};
+
+export type Stop = { id: string; name: string; latitude: number; longitude: number };
+
+/** One way along a route, its stops in order. directionId is null where the timetable gives none. */
+export type Direction = { directionId: number | null; headsign: string; stops: Stop[] };
+
+export async function routes(city: string, init?: RequestInit, fetchImpl?: typeof fetch): Promise<Route[]> {
+  return (await getJson<{ routes: Route[] }>(`/api/cities/${segment(city)}/routes`, init, fetchImpl)).routes;
+}
+
+export async function directions(city: string, route: string, init?: RequestInit, fetchImpl?: typeof fetch):
+    Promise<Direction[]> {
+  const path = `/api/cities/${segment(city)}/routes/${segment(route)}/stops`;
+  return (await getJson<{ directions: Direction[] }>(path, init, fetchImpl)).directions;
+}
+
+/**
+ * A path segment from the address as the id it stands for. Next.js hands pages their segments still percent-
+ * encoded, so a route id such as "night bus" arrives as "night%20bus". A segment that is not valid encoding is
+ * taken as it is.
+ */
+export function fromSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}

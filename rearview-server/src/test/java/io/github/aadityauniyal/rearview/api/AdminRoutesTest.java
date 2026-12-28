@@ -127,6 +127,13 @@ class AdminRoutesTest {
                 "PUT /api/admin/feeds/{id}", "DELETE /api/admin/feeds/{id}", "POST /api/admin/feeds/{id}/pause",
                 "POST /api/admin/feeds/{id}/resume", "POST /api/admin/feeds/{id}/test",
                 "POST /api/admin/feeds/test")), checked.toString());
+        // An encoded slash is part of one segment, so it cannot join or split the admin path around the guard.
+        for (String path : List.of("/api%2Fadmin/feeds", "/api/admin%2Ffeeds", "/api%2Fadmin%2Ffeeds")) {
+            int status = api.send("POST", path, feed("made-" + suffix), null, null).status();
+            assertTrue(status == 401 || status == 404, path + " answered " + status);
+        }
+        Api.Answer encoded = api.get("/api/admin/feeds/" + victim + "%2Fpause");
+        assertEquals(401, encoded.status(), "under /api/admin, so the guard refuses it");
         // Nothing let through: the feed is as it was, and none was made.
         assertTrue(registry.find(victim).isPresent());
         assertEquals("ACTIVE", registry.find(victim).orElseThrow().feed().status().name());

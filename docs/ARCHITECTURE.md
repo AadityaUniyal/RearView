@@ -421,6 +421,12 @@ before each build, because bundlers move MapLibre's module away from the worker 
   India; choosing one fits the map to the area its stops cover. That area comes from the stops trips actually call
   at, leaving out stops no trip uses and positions that cannot be real (0, 0 or off the globe), so one stray depot
   or a missing position does not zoom the map out to half the country.
+- **Routes and stops:** a city's page lists its routes, narrowed as a number or place is typed (numbers that start
+  with what was typed first, so "5" finds 5 and 534 before 105), at most 80 at a time because big cities have
+  thousands. A route's page draws each direction's stops as a line and lists them in order; the chosen direction
+  and stop go in the address (`?way=1&stop=...`) so a view can be shared. Route and stop ids go in paths encoded,
+  and the server lets an encoded slash through (`534%2FA`) so an id holding one stays one id; Spring matches and
+  decodes paths segment by segment, so this cannot join or split a path around the admin guard, which a test checks.
 - **Route and stop:** a weekday × hour heatmap of typical and worst-case wait at the chosen stop.
 - **Replay:** a time slider that plays back the buses on a route.
 - **Live:** current positions, shown only as context.

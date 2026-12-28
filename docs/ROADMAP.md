@@ -140,7 +140,7 @@ has feeds for.
 
 - [x] Next.js app with the MapLibre map
 - [x] City picker
-- [ ] Route and stop picker
+- [x] Route and stop picker
 - [ ] Reliability heatmap
 - [ ] Replay page
 - [ ] Live context layer

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, cities, errorMessage, getJson, segment } from "./api";
+import { ApiError, cities, errorMessage, fromSegment, getJson, segment } from "./api";
 
 function answering(status: number, body: unknown): typeof fetch {
   return (async () => new Response(body === undefined ? "not json" : JSON.stringify(body), { status })) as typeof fetch;
@@ -59,5 +59,18 @@ describe("segment", () => {
     expect(segment("night bus")).toBe("night%20bus");
     expect(segment("../admin")).toBe("..%2Fadmin");
     expect(segment("a?b#c")).toBe("a%3Fb%23c");
+  });
+});
+
+describe("fromSegment", () => {
+  it("undoes segment", () => {
+    for (const id of ["night bus", "a/b", "534A", "रूट 5", "50%"]) {
+      expect(fromSegment(segment(id))).toBe(id);
+    }
+  });
+
+  it("takes a segment that is not valid encoding as it is", () => {
+    expect(fromSegment("50%")).toBe("50%");
+    expect(fromSegment("%E0%A4")).toBe("%E0%A4");
   });
 });

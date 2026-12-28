@@ -45,6 +45,11 @@ describe("upstreamUrl", () => {
       .toBe("https://host/base/api/cities");
   });
 
+  it("keeps an encoded slash inside its id", () => {
+    expect(upstreamUrl("http://web/api/cities/dl/routes/534%2FA/stops", base)?.pathname)
+      .toBe("/api/cities/dl/routes/534%2FA/stops");
+  });
+
   it("will not step outside /api", () => {
     expect(upstreamUrl("http://web/api/../actuator", base)).toBeNull();
     expect(upstreamUrl("http://web/api/%2e%2e/actuator", base)).toBeNull();

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, cities as loadCities, type City } from "../lib/api";
 import { boundsOf, routeCount } from "../lib/cities";
 import MapView from "./MapView";
+import RoutePicker from "./RoutePicker";
 
 type State =
   | { kind: "loading" }
@@ -65,6 +66,7 @@ export default function CityView({ slug }: { slug: string }) {
             <p className="muted">
               {routeCount(city.routes)} · hours in {city.timezone.replace(/_/g, " ")} time
             </p>
+            <RoutePicker city={city.slug} />
           </>
         )}
       </aside>
