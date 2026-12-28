@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /** Errors as {@code {"error": "..."}}, with a message written for the client and nothing from inside the server. */
 @RestControllerAdvice
@@ -16,5 +17,16 @@ public class ApiErrors {
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<Error> notFound(NotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Error(e.getMessage()));
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<Error> badRequest(BadRequestException e) {
+        return ResponseEntity.badRequest().body(new Error(e.getMessage()));
+    }
+
+    /** A query parameter that is not the type the endpoint takes, such as {@code ?weeks=four}. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Error> wrongType(MethodArgumentTypeMismatchException e) {
+        return ResponseEntity.badRequest().body(new Error(e.getName() + " is not valid"));
     }
 }

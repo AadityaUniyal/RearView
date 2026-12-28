@@ -302,7 +302,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities` | cities with an active feed |
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
-| `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and hour |
+| `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's path, for replay |
 | `GET /api/cities/{city}/live` | latest positions, as context only |
 | `GET /api/engine/stats` | Sediment metrics |
@@ -312,6 +312,13 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
 own. Errors are `{"error": "..."}` with a message written for the client; no stack trace or exception message
 from inside the server reaches it.
+
+The reliability endpoint ends its window at the feed's watermark, the end of the last finished hour, so it never
+shows an hour that could still change. Each weekday and hour cell pools the headways of every week in the window
+rather than averaging weekly averages, so a quiet week with one long gap weighs as much as the time people
+actually spent waiting in it. A cell gives the pooled average wait, the timetable's, the excess wait over the
+hours that have a timetable, the worst single week's average and the longest gap; a figure with nothing to
+measure is null rather than zero.
 
 ### Feeds and the admin
 

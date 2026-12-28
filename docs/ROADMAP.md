@@ -124,7 +124,7 @@ has feeds for.
 
 - [x] Spring Boot web layer and `/api/health`
 - [x] Routes and stops endpoints
-- [ ] Reliability endpoint
+- [x] Reliability endpoint
 - [ ] Vehicle track endpoint
 - [ ] Live endpoint
 - [ ] Engine stats endpoint

@@ -1,6 +1,8 @@
 package io.github.aadityauniyal.rearview.api;
 
 import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.core.PingStore;
+import io.github.aadityauniyal.rearview.core.ReliabilityStore;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -13,9 +15,12 @@ import java.util.regex.Pattern;
  *                  hyphens, at most 40 characters
  * @param name      the name people read
  * @param feed      the feed number its data is stored under
- * @param timetable its current static GTFS, which can be swapped when the publisher updates it
+ * @param timetable   its current static GTFS, which can be swapped when the publisher updates it
+ * @param pings       where its pings are stored
+ * @param reliability where its arrivals and hourly summaries are stored
  */
-public record City(String slug, String name, int feed, Supplier<StaticGtfs> timetable) {
+public record City(String slug, String name, int feed, Supplier<StaticGtfs> timetable, PingStore pings,
+        ReliabilityStore reliability) {
 
     private static final Pattern SLUG = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -23,6 +28,8 @@ public record City(String slug, String name, int feed, Supplier<StaticGtfs> time
         Objects.requireNonNull(slug, "slug");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(timetable, "timetable");
+        Objects.requireNonNull(pings, "pings");
+        Objects.requireNonNull(reliability, "reliability");
         if (slug.length() > 40 || !SLUG.matcher(slug).matches()) {
             throw new IllegalArgumentException("a city's short name is lower-case letters, digits and single "
                     + "hyphens, at most 40 characters: " + slug);

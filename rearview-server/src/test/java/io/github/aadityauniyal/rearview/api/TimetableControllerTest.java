@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.aadityauniyal.rearview.core.MemoryPingStore;
+import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.gtfs.Route;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfs;
 import io.github.aadityauniyal.rearview.gtfs.Stop;
@@ -67,7 +69,7 @@ class TimetableControllerTest {
     @BeforeEach
     void serveACity() {
         api = new Api(port);
-        cities.add(new City("test-city", "Test City", 7, timetable::get));
+        cities.add(namedCity("test-city", "Test City", 7));
     }
 
     @AfterEach
@@ -129,15 +131,17 @@ class TimetableControllerTest {
         assertEquals(1, api.get("/api/cities/test-city/routes").json().get("routes").size());
     }
 
+    private City namedCity(String slug, String name, int feed) {
+        return new City(slug, name, feed, timetable::get, new MemoryPingStore(), new MemoryReliabilityStore());
+    }
+
     @Test
     void citiesNeedAWellFormedUniqueNameAndTheirOwnFeed() {
-        assertThrows(IllegalArgumentException.class, () -> new City("Delhi", "Delhi", 1, timetable::get));
-        assertThrows(IllegalArgumentException.class, () -> new City("del--hi", "Delhi", 1, timetable::get));
-        assertThrows(IllegalArgumentException.class, () -> new City("delhi", " ", 1, timetable::get));
-        assertThrows(IllegalArgumentException.class, () -> cities.add(new City("test-city", "Again", 8,
-                timetable::get)));
-        assertThrows(IllegalArgumentException.class, () -> cities.add(new City("other", "Other", 7,
-                timetable::get)));
+        assertThrows(IllegalArgumentException.class, () -> namedCity("Delhi", "Delhi", 1));
+        assertThrows(IllegalArgumentException.class, () -> namedCity("del--hi", "Delhi", 1));
+        assertThrows(IllegalArgumentException.class, () -> namedCity("delhi", " ", 1));
+        assertThrows(IllegalArgumentException.class, () -> cities.add(namedCity("test-city", "Again", 8)));
+        assertThrows(IllegalArgumentException.class, () -> cities.add(namedCity("other", "Other", 7)));
     }
 
     @Test

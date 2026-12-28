@@ -7,9 +7,11 @@ import io.github.aadityauniyal.rearview.gtfs.Trip;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -29,6 +31,7 @@ public final class TimetableIndex {
     private final StaticGtfs gtfs;
     private final List<Route> routes;
     private final Map<String, List<Direction>> directions = new HashMap<>();
+    private final Map<String, Set<String>> stopsOnRoute = new HashMap<>();
 
     public TimetableIndex(StaticGtfs gtfs) {
         this.gtfs = gtfs;
@@ -41,6 +44,7 @@ public final class TimetableIndex {
             if (stops.isEmpty() || !gtfs.routes().containsKey(trip.routeId())) {
                 continue;
             }
+            stopsOnRoute.computeIfAbsent(trip.routeId(), k -> new HashSet<>()).addAll(stops);
             // Direction 0, then 1, then trips that give none (-1), which sort last.
             patterns.computeIfAbsent(trip.routeId(), k -> new TreeMap<>(
                     Comparator.comparingInt((Integer d) -> d < 0 ? Integer.MAX_VALUE : d)))
@@ -76,6 +80,11 @@ public final class TimetableIndex {
             return Optional.empty();
         }
         return Optional.of(directions.getOrDefault(routeId, List.of()));
+    }
+
+    /** Whether any trip of a route calls at a stop, in any direction or pattern. */
+    public boolean serves(String routeId, String stopId) {
+        return stopsOnRoute.getOrDefault(routeId, Set.of()).contains(stopId);
     }
 
     private static Trip firstTrip(List<Trip> trips) {

@@ -98,6 +98,9 @@ class MainTest {
         assertEquals(2, run("serve", "--store", "x").code());
         assertTrue(run("serve", "--port", "x").err().contains("--port must be a whole number"));
         assertEquals(2, run("serve", "--seed", "3").code(), "a seed without --simulated");
-        assertTrue(run().err().contains("serve [--port N] [--simulated] [--seed N]"));
+        assertEquals(2, run("serve", "--days", "3").code(), "days without --simulated");
+        assertTrue(run("serve", "--simulated", "--days", "29").err().contains("--days must be 0 to 28"));
+        assertEquals(2, run("serve", "--simulated", "--days", "-1").code());
+        assertTrue(run().err().contains("serve [--port N] [--simulated] [--seed N] [--days N]"));
     }
 }

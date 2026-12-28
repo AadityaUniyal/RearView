@@ -3,7 +3,11 @@ package io.github.aadityauniyal.rearview;
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.City;
 import io.github.aadityauniyal.rearview.api.RearViewApplication;
+import io.github.aadityauniyal.rearview.core.MemoryPingStore;
+import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.Ping;
+import io.github.aadityauniyal.rearview.core.PingStore;
+import io.github.aadityauniyal.rearview.core.ReliabilityStore;
 import io.github.aadityauniyal.rearview.core.SedimentPingStore;
 import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
@@ -15,6 +19,7 @@ import io.github.aadityauniyal.rearview.health.FeedHealthMeter;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.ingest.Replayer;
 import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
+import io.github.aadityauniyal.rearview.reliability.SimulatedHistory;
 import io.github.aadityauniyal.rearview.poll.FeedPoller;
 import io.github.aadityauniyal.rearview.poll.PollingService;
 import io.github.aadityauniyal.rearview.poll.SimulatedFeedSource;
@@ -45,9 +50,10 @@ import org.springframework.context.ConfigurableApplicationContext;
  * Command line entry point: the web server, and tools for working with feeds and recordings.
  *
  * <pre>
- * serve           [--port N] [--simulated] [--seed N]
+ * serve           [--port N] [--simulated] [--seed N] [--days N]
  *     Runs the web server, the REST API under /api, until it is stopped. The port defaults to 8080. With
- *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed.
+ *     --simulated it serves a made-up city, "sim", so the API can be tried without a feed, with the last
+ *     --days days (2 unless given, at most 28) already run through ingest and reliability.
  * simulate        [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H]
  *                 [--poll-seconds S] [--clean] [--record DIR]
  *     Polls a simulated city's feed in simulated time, as fast as it can, and prints its health.
@@ -67,6 +73,8 @@ public final class Main {
 
     static final String SIMULATED_FEED = "simulated";
     static final String SIMULATED_CITY = "sim";
+    static final int MAX_SIMULATED_DAYS = 28;
+    private static final ZoneId SIMULATED_ZONE = ZoneId.of("Asia/Kolkata");
 
     private Main() {
     }
@@ -87,10 +95,12 @@ public final class Main {
     static int serve(String[] args, PrintStream err) {
         int port;
         Optional<StaticGtfs> simulated;
+        int days;
+        long seed;
         try {
             Map<String, String> options = options(args);
             for (String name : options.keySet()) {
-                if (!Set.of("port", "simulated", "seed").contains(name)) {
+                if (!Set.of("port", "simulated", "seed", "days").contains(name)) {
                     throw new IllegalArgumentException("serve does not take --" + name);
                 }
             }
@@ -99,11 +109,19 @@ public final class Main {
                 throw new IllegalArgumentException("--port must be 0 to 65535: " + value);
             }
             port = (int) value;
-            if (options.containsKey("seed") && !options.containsKey("simulated")) {
-                throw new IllegalArgumentException("--seed is for --simulated");
+            for (String name : List.of("seed", "days")) {
+                if (options.containsKey(name) && !options.containsKey("simulated")) {
+                    throw new IllegalArgumentException("--" + name + " is for --simulated");
+                }
             }
+            long daysValue = number(options, "days", 2);
+            if (daysValue < 0 || daysValue > MAX_SIMULATED_DAYS) {
+                throw new IllegalArgumentException("--days must be 0 to " + MAX_SIMULATED_DAYS + ": " + daysValue);
+            }
+            days = (int) daysValue;
+            seed = number(options, "seed", 1);
             simulated = options.containsKey("simulated")
-                    ? Optional.of(simulatedCity(number(options, "seed", 1)).withTimezone(ZoneId.of("Asia/Kolkata")))
+                    ? Optional.of(simulatedCity(seed).withTimezone(SIMULATED_ZONE))
                     : Optional.empty();
         } catch (IllegalArgumentException e) {
             err.println(e.getMessage());
@@ -112,10 +130,20 @@ public final class Main {
         }
         try {
             ConfigurableApplicationContext context = RearViewApplication.start(port);
-            simulated.ifPresent(gtfs -> context.getBean(Cities.class)
-                    .add(new City(SIMULATED_CITY, "Simulated city", 1, () -> gtfs)));
+            if (simulated.isPresent()) {
+                StaticGtfs gtfs = simulated.get();
+                PingStore pings = new MemoryPingStore();
+                ReliabilityStore reliability = new MemoryReliabilityStore();
+                LocalDate yesterday = LocalDate.now(SIMULATED_ZONE).minusDays(1);
+                err.println("simulating " + days + " day(s) of the simulated city up to " + yesterday);
+                SimulatedHistory.Result made = SimulatedHistory.run(gtfs, 1, days, yesterday, seed, pings,
+                        reliability);
+                err.println("simulated " + made.hours() + " hours; serving city \"" + SIMULATED_CITY + "\"");
+                context.getBean(Cities.class)
+                        .add(new City(SIMULATED_CITY, "Simulated city", 1, () -> gtfs, pings, reliability));
+            }
             return 0;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | IOException e) {
             err.println("failed to start the server: " + e.getMessage());
             return 1;
         }
@@ -156,7 +184,7 @@ public final class Main {
     }
 
     private static String usage() {
-        return "usage: serve [--port N] [--simulated] [--seed N]\n"
+        return "usage: serve [--port N] [--simulated] [--seed N] [--days N]\n"
                 + "       simulate [--seed N] [--date YYYY-MM-DD] [--zone ZONE] [--from HH:MM] [--hours H] "
                 + "[--poll-seconds S] [--clean] [--record DIR]\n"
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"

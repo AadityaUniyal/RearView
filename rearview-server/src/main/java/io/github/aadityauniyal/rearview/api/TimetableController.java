@@ -3,8 +3,6 @@ package io.github.aadityauniyal.rearview.api;
 import io.github.aadityauniyal.rearview.gtfs.Stop;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,23 +28,22 @@ public class TimetableController {
     public record StopsView(String city, String routeId, List<DirectionView> directions) {
     }
 
-    private final Cities cities;
-    private final Map<String, TimetableIndex> indexes = new ConcurrentHashMap<>();
+    private final Timetables timetables;
 
-    public TimetableController(Cities cities) {
-        this.cities = cities;
+    public TimetableController(Timetables timetables) {
+        this.timetables = timetables;
     }
 
     @GetMapping("/api/cities/{city}/routes")
     public RoutesView routes(@PathVariable("city") String slug) {
-        TimetableIndex index = index(slug);
+        TimetableIndex index = timetables.index(slug);
         return new RoutesView(slug, index.routes().stream().map(r -> new RouteView(r.id(), r.displayName(),
                 r.shortName(), r.longName(), r.type())).toList());
     }
 
     @GetMapping("/api/cities/{city}/routes/{route}/stops")
     public StopsView stops(@PathVariable("city") String slug, @PathVariable("route") String routeId) {
-        TimetableIndex index = index(slug);
+        TimetableIndex index = timetables.index(slug);
         List<TimetableIndex.Direction> directions = index.directions(routeId)
                 .orElseThrow(() -> new NotFoundException("no such route"));
         List<DirectionView> views = new ArrayList<>();
@@ -62,13 +59,5 @@ public class TimetableController {
                     direction.headsign(), stops));
         }
         return new StopsView(slug, routeId, views);
-    }
-
-    /** The city's index for its current timetable, built again only when the timetable has been replaced. */
-    private TimetableIndex index(String slug) {
-        City city = cities.find(slug).orElseThrow(() -> new NotFoundException("no such city"));
-        var gtfs = city.timetable().get();
-        return indexes.compute(slug, (k, held) -> held != null && held.gtfs() == gtfs ? held
-                : new TimetableIndex(gtfs));
     }
 }
