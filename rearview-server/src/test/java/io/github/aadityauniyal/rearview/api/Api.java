@@ -54,6 +54,11 @@ final class Api {
         return request(method, path, null, authorization, null);
     }
 
+    /** As {@link #sendWithAuthorization(String, String, String)}, with a JSON body. */
+    Answer sendWithAuthorization(String method, String path, String authorization, String body) {
+        return request(method, path, body, authorization, null);
+    }
+
     private Answer request(String method, String path, String body, String authorization, String contentType) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()

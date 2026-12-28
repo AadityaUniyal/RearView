@@ -376,7 +376,9 @@ measure is null rather than zero.
   signed-in admin. A session ends after 30 minutes unused, 12 hours after sign-in, or on sign-out; sessions are
   held in memory, only as SHA-256 hashes of their tokens, so a restart signs everyone out. Every path under
   `/api/admin` other than signing in answers 401 without a live session, before any controller runs, also for
-  paths that do not exist.
+  paths that do not exist. A test reads the server's route table and sends every admin endpoint, as found
+  there, requests with no token, a malformed one, an unknown one and a signed-out one, and checks each is
+  refused and changed nothing; another checks that every endpoint outside `/api/admin` only reads.
 - **Failed sign-ins:** after five in a row for one name it is locked for a minute, doubling with each further
   failure up to 15 minutes (429 with `Retry-After`). Names without accounts are locked the same way. The server
   must sit behind HTTPS, as passwords and tokens cross the network.
