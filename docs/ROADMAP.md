@@ -109,7 +109,7 @@ has feeds for.
 ## Phase 6: Reliability
 
 - [x] Static GTFS: service calendars, and reloading when the publisher updates it
-- [ ] Stop arrival detection within a distance threshold
+- [x] Stop arrival detection within a distance threshold
 - [ ] Headways per route, direction and stop
 - [ ] Average and excess wait
 - [ ] Hourly summaries with a watermark
