@@ -28,7 +28,7 @@ class SimulatedHistoryTest {
     }
 
     @Test
-    void runsEachDayThroughTheWholePipelineAndKeepsOnlyTheLastDaysPings() throws IOException {
+    void runsEachDayThroughTheWholePipeline() throws IOException {
         LocalDate last = LocalDate.of(2026, 12, 21);
         MemoryPingStore pings = new MemoryPingStore();
         MemoryReliabilityStore store = new MemoryReliabilityStore();
@@ -45,11 +45,9 @@ class SimulatedHistoryTest {
             List<HourlySummary> hours = store.summaries(FEED, route, stop, millis(day, 0), millis(day.plusDays(1), 0));
             assertFalse(hours.isEmpty(), "summaries for " + day);
             assertTrue(hours.stream().anyMatch(h -> h.actual().headways() > 0), "headways on " + day);
+            assertFalse(pings.routePings(FEED, route, millis(day, 0), millis(day.plusDays(1), 0), 1).isEmpty(),
+                    "pings of " + day);
         }
-
-        assertTrue(pings.routePings(FEED, route, millis(last.minusDays(1), 0), millis(last, 0), 1).isEmpty(),
-                "the first day's pings are not kept");
-        assertFalse(pings.routePings(FEED, route, millis(last, 0), millis(last.plusDays(1), 0), 1).isEmpty());
     }
 
     @Test

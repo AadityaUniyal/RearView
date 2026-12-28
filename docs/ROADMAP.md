@@ -127,7 +127,7 @@ has feeds for.
 - [x] Reliability endpoint
 - [x] Vehicle track endpoint
 - [x] Live endpoint
-- [ ] Engine stats endpoint
+- [x] Engine stats endpoint
 - [ ] Every public endpoint scoped to a city
 - [ ] Admin sign-in: the first admin is created at first start, passwords use a slow hash, sessions expire
 - [ ] Feed admin API: add, edit, test, pause and remove a feed, with validation

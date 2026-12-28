@@ -1,14 +1,25 @@
 package io.github.aadityauniyal.rearview;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.aadityauniyal.rearview.api.Cities;
+import io.github.aadityauniyal.rearview.api.Engine;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.context.ConfigurableApplicationContext;
 
 class MainTest {
 
@@ -102,5 +113,35 @@ class MainTest {
         assertTrue(run("serve", "--simulated", "--days", "29").err().contains("--days must be 0 to 28"));
         assertEquals(2, run("serve", "--simulated", "--days", "-1").code());
         assertTrue(run().err().contains("serve [--port N] [--simulated] [--seed N] [--days N]"));
+    }
+
+    @Test
+    void servesTheSimulatedCityFromAThrowawayEngineItRemovesWhenStopped() throws Exception {
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Main.Started started = Main.start(new String[] {"serve", "--port", "0", "--simulated", "--days", "0"},
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+        String log = err.toString(StandardCharsets.UTF_8);
+        assertEquals(0, started.code(), log);
+        ConfigurableApplicationContext context = started.context().orElseThrow();
+        Engine engine = context.getBean(Engine.class);
+        Path store;
+        try {
+            Matcher stored = Pattern.compile("storing the simulated city in (.+)").matcher(log);
+            assertTrue(stored.find(), log);
+            store = Path.of(stored.group(1).trim());
+            assertTrue(Files.isDirectory(store));
+            assertTrue(context.getBean(Cities.class).find(Main.SIMULATED_CITY).isPresent());
+            assertTrue(engine.current().isPresent());
+
+            String port = context.getEnvironment().getProperty("local.server.port");
+            HttpResponse<String> stats = HttpClient.newHttpClient().send(HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + port + "/api/engine/stats")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, stats.statusCode(), stats.body());
+        } finally {
+            context.close();
+        }
+        assertFalse(Files.exists(store), "the store is removed when the server stops");
+        assertTrue(engine.current().isEmpty(), "the engine is let go before it is closed");
     }
 }

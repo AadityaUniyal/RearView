@@ -2,13 +2,13 @@ package io.github.aadityauniyal.rearview;
 
 import io.github.aadityauniyal.rearview.api.Cities;
 import io.github.aadityauniyal.rearview.api.City;
+import io.github.aadityauniyal.rearview.api.Engine;
 import io.github.aadityauniyal.rearview.api.RearViewApplication;
-import io.github.aadityauniyal.rearview.core.MemoryPingStore;
-import io.github.aadityauniyal.rearview.core.MemoryReliabilityStore;
 import io.github.aadityauniyal.rearview.core.Ping;
 import io.github.aadityauniyal.rearview.core.PingStore;
 import io.github.aadityauniyal.rearview.core.ReliabilityStore;
 import io.github.aadityauniyal.rearview.core.SedimentPingStore;
+import io.github.aadityauniyal.rearview.core.SedimentReliabilityStore;
 import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
@@ -32,9 +32,13 @@ import io.github.aadityauniyal.rearview.sim.FeedSimulator;
 import io.github.aadityauniyal.rearview.sim.SimulatedDays;
 import io.github.aadityauniyal.rearview.sim.SimulationOptions;
 import io.github.aadityauniyal.rearview.sim.SyntheticCity;
+import io.github.aadityauniyal.sediment.Options;
+import io.github.aadityauniyal.sediment.Sediment;
+import io.github.aadityauniyal.sediment.SyncMode;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,11 +46,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 
@@ -99,6 +105,14 @@ public final class Main {
 
     /** Starts the web server and returns while it runs; nonzero if it could not start. */
     static int serve(String[] args, PrintStream err) {
+        return start(args, err).code();
+    }
+
+    /** What starting the server gave: its context while it runs, or the code it could not start with. */
+    record Started(int code, Optional<ConfigurableApplicationContext> context) {
+    }
+
+    static Started start(String[] args, PrintStream err) {
         int port;
         Optional<StaticGtfs> simulated;
         int days;
@@ -132,17 +146,21 @@ public final class Main {
         } catch (IllegalArgumentException e) {
             err.println(e.getMessage());
             err.println(usage());
-            return 2;
+            return new Started(2, Optional.empty());
         }
+        ConfigurableApplicationContext context = null;
         try {
-            ConfigurableApplicationContext context = RearViewApplication.start(port);
+            context = RearViewApplication.start(port);
             if (simulated.isPresent()) {
                 serveSimulatedCity(context, simulated.get(), days, seed, err);
             }
-            return 0;
+            return new Started(0, Optional.of(context));
         } catch (RuntimeException | IOException e) {
             err.println("failed to start the server: " + e.getMessage());
-            return 1;
+            if (context != null) {
+                context.close();
+            }
+            return new Started(1, Optional.empty());
         }
     }
 
@@ -154,9 +172,13 @@ public final class Main {
             long seed, PrintStream err) throws IOException {
         SimulatedDays simulated = new SimulatedDays(gtfs, seed);
         Clock wall = Clock.systemUTC();
+        // A throwaway engine: the simulated city is made again at every start, so it need not survive a crash.
+        Path directory = Files.createTempDirectory("rearview-sim-");
+        Sediment engine = Sediment.open(directory, Options.defaults().withSyncMode(SyncMode.NONE));
         LatestPositions live = new LatestPositions(SIMULATED_FEED_NUMBER);
-        PingStore pings = live.watching(new MemoryPingStore());
-        ReliabilityStore reliability = new MemoryReliabilityStore();
+        PingStore pings = live.watching(new SedimentPingStore(engine));
+        ReliabilityStore reliability = new SedimentReliabilityStore(engine);
+        err.println("storing the simulated city in " + directory);
         LocalDate lastDay = simulated.serviceDayAt(wall.instant()).minusDays(1);
         err.println("simulating " + days + " day(s) of the simulated city up to " + lastDay);
         SimulatedHistory.Result made = SimulatedHistory.run(gtfs, SIMULATED_FEED_NUMBER, days, lastDay, seed, pings,
@@ -183,11 +205,27 @@ public final class Main {
         context.addApplicationListener(event -> {
             if (event instanceof ContextClosedEvent) {
                 polling.close();
+                context.getBean(Engine.class).clear();
+                try {
+                    engine.close();
+                    deleteTree(directory);
+                } catch (IOException e) {
+                    err.println("could not remove " + directory + ": " + e.getMessage());
+                }
             }
         });
+        context.getBean(Engine.class).use(engine);
         context.getBean(Cities.class).add(new City(SIMULATED_CITY, "Simulated city", SIMULATED_FEED_NUMBER,
                 () -> gtfs, pings, reliability, live));
         polling.start(new FeedPoller(simulatedFeed(), new SimulatedCitySource(simulated, wall), listener, wall));
+    }
+
+    private static void deleteTree(Path directory) throws IOException {
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
@@ -431,8 +469,7 @@ public final class Main {
         }
         int feed = feedNumber(options);
         try (SedimentPingStore store = SedimentPingStore.open(store(options),
-                io.github.aadityauniyal.sediment.Options.defaults()
-                        .withSyncMode(io.github.aadityauniyal.sediment.SyncMode.NONE))) {
+                Options.defaults().withSyncMode(SyncMode.NONE))) {
             Replayer replayer = new Replayer(new Ingester(store, feed), speed);
             RecordingReader.Result read = RecordingReader.readFeed(feedDirectory, s -> {
                 try {
@@ -460,7 +497,7 @@ public final class Main {
         }
         long limit = number(options, "limit", 20);
         try (SedimentPingStore store = SedimentPingStore.open(store(options),
-                io.github.aadityauniyal.sediment.Options.defaults())) {
+                Options.defaults())) {
             List<Ping> pings = store.vehicleTrack(feedNumber(options), vehicle, 0, Long.MAX_VALUE,
                     (int) Math.max(1, Math.min(limit, 100_000)));
             out.printf("%d pings of %s%n", pings.size(), vehicle);
