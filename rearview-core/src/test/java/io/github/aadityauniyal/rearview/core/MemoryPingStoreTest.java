@@ -3,12 +3,12 @@ package io.github.aadityauniyal.rearview.core;
 class MemoryPingStoreTest extends PingStoreContract {
 
     @Override
-    PingStore open() {
+    protected PingStore open() {
         return new MemoryPingStore();
     }
 
     @Override
-    boolean persistent() {
+    protected boolean persistent() {
         return false;
     }
 }

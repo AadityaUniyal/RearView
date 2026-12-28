@@ -14,30 +14,30 @@ import org.junit.jupiter.api.Test;
  * What every {@link PingStore} must do. Each store's test extends this and says how to open it; the same tests
  * then run on all of them, and the random workload compares each against {@link MemoryPingStore}.
  */
-abstract class PingStoreContract {
+public abstract class PingStoreContract {
 
     /** Opens the store under test, over the same data each time it is called in one test. */
-    abstract PingStore open() throws IOException;
+    protected abstract PingStore open() throws IOException;
 
     /** Whether data survives closing and opening again. */
-    boolean persistent() {
+    protected boolean persistent() {
         return true;
     }
 
-    static Ping ping(int feed, String vehicle, long time, String route) {
+    protected static Ping ping(int feed, String vehicle, long time, String route) {
         return Ping.of(feed, vehicle, time, 28.6 + time % 1000 / 1e5, 77.2, 90, 5, route,
                 route.isEmpty() ? "" : route + "-trip", time + 2000, false);
     }
 
     /** Sorted by time, then vehicle, so results whose ties come in any order can be compared. */
-    static List<Ping> sorted(List<Ping> pings) {
+    protected static List<Ping> sorted(List<Ping> pings) {
         List<Ping> copy = new ArrayList<>(pings);
         copy.sort(Comparator.comparingLong(Ping::timestampMillis).thenComparing(Ping::vehicleId));
         return copy;
     }
 
     @Test
-    void readsAVehicleTrackInOrderWithinHalfOpenRanges() throws IOException {
+    public void readsAVehicleTrackInOrderWithinHalfOpenRanges() throws IOException {
         try (PingStore store = open()) {
             store.write(List.of(ping(1, "a", 3000, "R"), ping(1, "a", 1000, "R"), ping(1, "a", 2000, "")));
             store.write(List.of(ping(1, "b", 1500, "R"), ping(1, "ab", 1500, "R"), ping(2, "a", 1500, "R")));
@@ -52,7 +52,7 @@ abstract class PingStoreContract {
     }
 
     @Test
-    void readsARouteAcrossVehiclesButNotOtherRoutesOrFeeds() throws IOException {
+    public void readsARouteAcrossVehiclesButNotOtherRoutesOrFeeds() throws IOException {
         try (PingStore store = open()) {
             store.write(List.of(ping(1, "a", 1000, "R"), ping(1, "b", 1500, "R"), ping(1, "c", 1200, "S"),
                     ping(1, "d", 1300, ""), ping(2, "e", 1100, "R"), ping(1, "a", 2500, "R")));
@@ -65,7 +65,7 @@ abstract class PingStoreContract {
     }
 
     @Test
-    void rewritingAPingReplacesItAndMovesItsRoute() throws IOException {
+    public void rewritingAPingReplacesItAndMovesItsRoute() throws IOException {
         try (PingStore store = open()) {
             store.write(List.of(ping(1, "a", 1000, "R")));
             store.write(List.of(ping(1, "a", 1000, "R")));
@@ -78,7 +78,7 @@ abstract class PingStoreContract {
     }
 
     @Test
-    void anEmptyWriteIsAllowed() throws IOException {
+    public void anEmptyWriteIsAllowed() throws IOException {
         try (PingStore store = open()) {
             store.write(List.of());
             assertEquals(List.of(), store.vehicleTrack(1, "a", 0, 9000, 100));
@@ -86,7 +86,7 @@ abstract class PingStoreContract {
     }
 
     @Test
-    void writesSurviveClosingAndOpening() throws IOException {
+    public void writesSurviveClosingAndOpening() throws IOException {
         if (!persistent()) {
             return;
         }
@@ -101,7 +101,7 @@ abstract class PingStoreContract {
     }
 
     @Test
-    void matchesTheReferenceStoreUnderARandomWorkload() throws IOException {
+    public void matchesTheReferenceStoreUnderARandomWorkload() throws IOException {
         Random random = new Random(20_261_228);
         MemoryPingStore reference = new MemoryPingStore();
         String[] vehicles = {"a", "b", "ab", "b1", "बस"};

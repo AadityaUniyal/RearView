@@ -20,7 +20,7 @@ class SedimentPingStoreTest extends PingStoreContract {
     Path dir;
 
     @Override
-    PingStore open() throws IOException {
+    protected PingStore open() throws IOException {
         // A small memtable, so the tests read across flushed tables and compactions, not only memory.
         return SedimentPingStore.open(dir, Options.defaults().withMemtableBytes(16 * 1024));
     }
