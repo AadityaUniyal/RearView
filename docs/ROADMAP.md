@@ -27,7 +27,7 @@ has feeds for.
       key is sent, licence note, status
 - [x] Parse GTFS-Realtime vehicle positions with the official bindings
 - [x] Read a static GTFS zip: routes, stops, trips and stop times
-- [ ] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
+- [x] Feed simulator: GTFS-Realtime snapshots generated from a static GTFS, with seeded gaps, duplicates,
       missing trip ids and clock skew, and the true arrival times it used
 - [ ] Poller per feed, with its own interval, timeout, backoff and request limit
 - [ ] Recorder: save each raw snapshot to `recordings/<feed>/` (compressed, git-ignored)
