@@ -11,6 +11,7 @@ import io.github.aadityauniyal.rearview.health.FeedHealth;
 import io.github.aadityauniyal.rearview.health.FeedHealthMeter;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.ingest.Replayer;
+import io.github.aadityauniyal.rearview.reliability.ArrivalCheck;
 import io.github.aadityauniyal.rearview.poll.FeedPoller;
 import io.github.aadityauniyal.rearview.poll.PollingService;
 import io.github.aadityauniyal.rearview.poll.SimulatedFeedSource;
@@ -50,6 +51,8 @@ import java.util.Optional;
  *     Replays a recorded feed into a Sediment store; speed 0 is as fast as possible.
  * track           --store DIR --vehicle ID [--feed-number N] [--limit N]
  *     Prints a vehicle's stored pings.
+ * check-arrivals  [--seed N] [--clean] [--no-skew] [--poll-seconds N]
+ *     Runs a simulated day through ingest and reliability and measures arrivals and waits against the truth.
  * </pre>
  */
 public final class Main {
@@ -76,6 +79,7 @@ public final class Main {
                 case "report" -> report(options, out);
                 case "replay" -> replay(options, out);
                 case "track" -> track(options, out);
+                case "check-arrivals" -> checkArrivals(options, out);
                 default -> {
                     err.println("unknown command: " + args[0]);
                     err.println(usage());
@@ -99,8 +103,12 @@ public final class Main {
                 + "       poll-simulated [--seconds N] [--seed N] [--record DIR]\n"
                 + "       report --recordings DIR --feed ID [--gtfs ZIP]\n"
                 + "       replay --recordings DIR --feed ID --store DIR [--feed-number N] [--speed X]\n"
-                + "       track --store DIR --vehicle ID [--feed-number N] [--limit N]";
+                + "       track --store DIR --vehicle ID [--feed-number N] [--limit N]\n"
+                + "       check-arrivals [--seed N] [--clean] [--no-skew] [--poll-seconds N]";
     }
+
+    /** Options that take no value. */
+    private static final java.util.Set<String> FLAGS = java.util.Set.of("clean", "no-skew");
 
     private static Map<String, String> options(String[] args) {
         Map<String, String> options = new HashMap<>();
@@ -109,8 +117,8 @@ public final class Main {
             if (!arg.startsWith("--")) {
                 throw new IllegalArgumentException("unexpected argument: " + arg);
             }
-            if (arg.equals("--clean")) {
-                options.put("clean", "true");
+            if (FLAGS.contains(arg.substring(2))) {
+                options.put(arg.substring(2), "true");
             } else if (i + 1 < args.length) {
                 options.put(arg.substring(2), args[++i]);
             } else {
@@ -170,6 +178,31 @@ public final class Main {
                 settings.noFixRate() * 100, settings.clockSkewSeconds());
         out.print(meter.result(Optional.of(city)).toText());
         recorder.ifPresent(r -> out.println("\nRecorded to " + r.feedDirectory(SIMULATED_FEED)));
+    }
+
+    /** Runs a simulated day through ingest and reliability and measures the result against the true arrivals. */
+    private static void checkArrivals(Map<String, String> options, PrintStream out) throws IOException {
+        long seed = number(options, "seed", 1);
+        long poll = number(options, "poll-seconds", 10);
+        if (poll < 1 || poll > 600) {
+            throw new IllegalArgumentException("--poll-seconds must be 1 to 600");
+        }
+        ZoneId zone = ZoneId.of("Asia/Kolkata");
+        long day = SimulationOptions.serviceDay(LocalDate.of(2026, 3, 2), zone);
+        SimulationOptions settings = options.containsKey("clean") ? SimulationOptions.clean(seed, day)
+                : SimulationOptions.messy(seed, day);
+        if (options.containsKey("no-skew")) {
+            settings = new SimulationOptions(settings.seed(), settings.serviceDayStart(),
+                    settings.pingIntervalSeconds(), settings.pingJitterSeconds(), settings.gapRate(),
+                    settings.duplicateRate(), settings.missingTripRate(), settings.noFixRate(), 0,
+                    settings.delaySeconds(), settings.runningTimeSpread());
+        }
+        StaticGtfs city = simulatedCity(seed).withTimezone(zone);
+        out.printf("Simulated day: %d routes, %d stops, %d trips, polled every %d s, %s feed%s%n%n",
+                city.routes().size(), city.stops().size(), city.trips().size(), poll,
+                options.containsKey("clean") ? "clean" : "messy", options.containsKey("no-skew") ? " without clock skew"
+                        : "");
+        out.print(ArrivalCheck.run(city, settings, (int) poll).toText());
     }
 
     private static void pollSimulated(Map<String, String> options, PrintStream out) {

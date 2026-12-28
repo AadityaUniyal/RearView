@@ -105,6 +105,11 @@ public final class FeedSimulator {
         return List.copyOf(arrivals);
     }
 
+    /** Trips whose bus never reports its trip, so its pings cannot be tied to a route or a timetable. */
+    public List<String> tripsWithoutTripId() {
+        return trips.stream().filter(t -> !t.reportsTrip).map(t -> t.tripId).sorted().toList();
+    }
+
     /** Where a trip's bus truly is at a moment, or empty if the trip is not running then. */
     public Optional<SimulatedPosition> truePosition(String tripId, long epochSecond) {
         SimTrip trip = byTripId.get(tripId);

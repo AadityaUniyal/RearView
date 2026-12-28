@@ -64,6 +64,15 @@ class MainTest {
     }
 
     @Test
+    void checksArrivalsOnACleanSimulatedDay() {
+        Run run = run("check-arrivals", "--clean", "--no-skew", "--seed", "4", "--poll-seconds", "20");
+        assertEquals(0, run.code(), run.err());
+        assertTrue(run.out().contains("clean feed without clock skew"), run.out());
+        assertTrue(run.out().contains("precision 100.0%"), run.out());
+        assertEquals(2, run("check-arrivals", "--poll-seconds", "0").code());
+    }
+
+    @Test
     void pollsTheSimulatorOnTheWallClock() {
         Run polled = run("poll-simulated", "--seconds", "6", "--record", dir.toString());
         assertEquals(0, polled.code(), polled.err());
