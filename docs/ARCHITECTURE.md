@@ -436,7 +436,9 @@ The browser only ever calls the web app's own `/api/...`. A route handler passes
 named by `REARVIEW_API_URL`, read at run time, so there is no CORS to configure and the server need not be public.
 It forwards only `Accept`, `Authorization` and `Content-Type`, passes back only the status, body and the headers
 the pages use, never steps outside `/api`, rewrites a `Location` that points at the server into a path, and
-answers 502 without naming the server when it cannot be reached. MapLibre's Web Worker is copied into `public/`
+answers 502 without naming the server when it cannot be reached. Both the web app and the server refuse a request
+body over 64 KB with 413, whether or not its length is declared, before reading the rest; the largest body the API
+takes, a feed's settings, is a few kilobytes. MapLibre's Web Worker is copied into `public/`
 before each build, because bundlers move MapLibre's module away from the worker file it expects beside it.
 
 - **Cities:** the home page lists every city served, with a filter box, and shows each as a point on a map of

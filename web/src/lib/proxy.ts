@@ -14,6 +14,9 @@ const RESPONSE_HEADERS = ["cache-control", "content-type", "location", "retry-af
 
 export const DEFAULT_API_URL = "http://localhost:8080";
 
+/** The largest request body passed on, the same as the server's own limit: a feed's settings are a few KB. */
+export const MAX_BODY_BYTES = 64 * 1024;
+
 /** The RearView server's base URL, from REARVIEW_API_URL. */
 export function apiBase(env: Record<string, string | undefined> = process.env): URL {
   const raw = env.REARVIEW_API_URL?.trim() || DEFAULT_API_URL;
@@ -61,6 +64,42 @@ export function publicLocation(location: string, base: URL): string {
   return path + url.search + url.hash;
 }
 
+/**
+ * The request's body, read into memory only up to {@link MAX_BODY_BYTES}: null when it is larger, whether or not it
+ * says so in Content-Length, so one request cannot make this process hold as much as it is sent.
+ */
+export async function readLimited(request: Request, max: number = MAX_BODY_BYTES): Promise<ArrayBuffer | null> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > max) {
+    return null;
+  }
+  if (request.body === null) {
+    return new ArrayBuffer(0);
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
 function errorResponse(status: number, error: string): Response {
   return Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 }
@@ -79,12 +118,16 @@ export async function forward(request: Request, base: URL, fetchImpl: typeof fet
     }
   }
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const body = hasBody ? await readLimited(request) : undefined;
+  if (body === null) {
+    return errorResponse(413, `the request body is larger than ${MAX_BODY_BYTES} bytes`);
+  }
   let upstream: Response;
   try {
     upstream = await fetchImpl(target, {
       method: request.method,
       headers,
-      body: hasBody ? await request.arrayBuffer() : undefined,
+      body,
       redirect: "manual",
       cache: "no-store",
     });

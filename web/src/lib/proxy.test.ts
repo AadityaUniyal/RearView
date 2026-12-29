@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiBase, DEFAULT_API_URL, forward, publicLocation, upstreamUrl } from "./proxy";
+import { apiBase, DEFAULT_API_URL, forward, MAX_BODY_BYTES, publicLocation, readLimited, upstreamUrl } from "./proxy";
 
 type Sent = { url: string; init: RequestInit };
 
@@ -92,6 +92,34 @@ describe("forward", () => {
     expect(new TextDecoder().decode(sent[0]?.init.body as ArrayBuffer)).toBe('{"id":"dl"}');
     expect(answer.status).toBe(201);
     expect(answer.headers.get("location")).toBe("/api/admin/feeds/dl");
+  });
+
+  it("refuses a body over the limit without asking the server", async () => {
+    const { fetch, sent } = server(() => new Response(null, { status: 204 }));
+    const big = "x".repeat(MAX_BODY_BYTES + 1);
+    const declared = await forward(new Request("http://web/api/admin/session", {
+      method: "POST", headers: { "content-type": "application/json" }, body: big,
+    }), base, fetch);
+    expect(declared.status).toBe(413);
+    const encoded = new TextEncoder().encode(big);
+    const streamed = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let at = 0; at < encoded.length; at += 4096) {
+          controller.enqueue(encoded.slice(at, at + 4096));
+        }
+        controller.close();
+      },
+    });
+    const undeclared = await forward(new Request("http://web/api/admin/session", {
+      method: "POST", body: streamed, duplex: "half",
+    } as RequestInit), base, fetch);
+    expect(undeclared.status).toBe(413);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("reads a body of exactly the limit", async () => {
+    const body = await readLimited(new Request("http://web/api/x", { method: "POST", body: "y".repeat(MAX_BODY_BYTES) }));
+    expect(body?.byteLength).toBe(MAX_BODY_BYTES);
   });
 
   it("passes back the status, body and the headers that matter", async () => {
