@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.aadityauniyal.rearview.feed.FeedHosts;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfsLoader.Outcome;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfsLoader.Response;
 import java.io.IOException;
@@ -99,6 +100,66 @@ class StaticGtfsLoaderTest {
         fetcher.answers.add(new Response(304, new byte[0], Optional.empty(), Optional.empty()));
         assertEquals(Outcome.FAILED, loader.refresh().outcome());
         assertEquals(Optional.empty(), loader.current());
+    }
+
+    @Test
+    void theHttpFetcherChecksEveryHostItIsRedirectedTo() throws IOException {
+        byte[] zip = withTrips("R1,WK,T1\n");
+        List<String> seen = new ArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            seen.add(path);
+            if (path.equals("/gtfs.zip")) {
+                exchange.getResponseHeaders().add("Location", "/mirror/gtfs.zip");
+                exchange.sendResponseHeaders(302, -1);
+            } else if (path.equals("/loop")) {
+                exchange.getResponseHeaders().add("Location", "/loop");
+                exchange.sendResponseHeaders(301, -1);
+            } else if (path.equals("/to-file")) {
+                exchange.getResponseHeaders().add("Location", "file:///etc/passwd");
+                exchange.sendResponseHeaders(302, -1);
+            } else {
+                exchange.sendResponseHeaders(200, zip.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(zip);
+                }
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            // Stands in for a private address: anything under /mirror is refused.
+            FeedHosts.Check hosts = url -> {
+                if (url.getPath().startsWith("/mirror")) {
+                    throw new IOException("the host is a private or local address");
+                }
+            };
+            StaticGtfsLoader followed = new StaticGtfsLoader(StaticGtfsLoader.http(URI.create(base + "/gtfs.zip"),
+                    StaticGtfsLoader.defaultClient(Duration.ofSeconds(5)), Duration.ofSeconds(5), 1 << 20,
+                    FeedHosts.any()), new GtfsReader(), CLOCK);
+            assertEquals(Outcome.LOADED, followed.refresh().outcome());
+            assertEquals(List.of("/gtfs.zip", "/mirror/gtfs.zip"), seen);
+
+            seen.clear();
+            StaticGtfsLoader checked = new StaticGtfsLoader(StaticGtfsLoader.http(URI.create(base + "/gtfs.zip"),
+                    StaticGtfsLoader.defaultClient(Duration.ofSeconds(5)), Duration.ofSeconds(5), 1 << 20, hosts),
+                    new GtfsReader(), CLOCK);
+            StaticGtfsLoader.Refresh refused = checked.refresh();
+            assertEquals(Outcome.FAILED, refused.outcome());
+            assertTrue(refused.message().contains("private or local address"), refused.message());
+            assertEquals(List.of("/gtfs.zip"), seen, "the redirect's target was never asked");
+
+            for (String path : new String[] {"/loop", "/to-file"}) {
+                StaticGtfsLoader bad = new StaticGtfsLoader(StaticGtfsLoader.http(URI.create(base + path),
+                        StaticGtfsLoader.defaultClient(Duration.ofSeconds(5)), Duration.ofSeconds(5), 1 << 20,
+                        FeedHosts.any()), new GtfsReader(), CLOCK);
+                assertEquals(Outcome.FAILED, bad.refresh().outcome(), path);
+            }
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

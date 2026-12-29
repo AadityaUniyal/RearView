@@ -1,6 +1,7 @@
 package io.github.aadityauniyal.rearview.poll;
 
 import io.github.aadityauniyal.rearview.feed.Feed;
+import io.github.aadityauniyal.rearview.feed.FeedHosts;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
 import io.github.aadityauniyal.rearview.feed.Secret;
 import java.io.ByteArrayOutputStream;
@@ -17,7 +18,8 @@ import java.util.Optional;
  *
  * <p>The key must never leave in an error. Messages name {@link Feed#liveUrl()}, which has no key, and any text
  * taken from a lower-level exception has the key replaced before it is used. Responses larger than the limit are
- * refused, so a misconfigured URL that serves something huge cannot exhaust memory.
+ * refused, so a misconfigured URL that serves something huge cannot exhaust memory. The host is checked before each
+ * request ({@link FeedHosts}), so a feed cannot point the server at its own network.
  */
 public final class HttpFeedSource implements FeedSource {
 
@@ -29,8 +31,15 @@ public final class HttpFeedSource implements FeedSource {
     private final HttpClient client;
     private final Duration timeout;
     private final long maxBytes;
+    private final FeedHosts.Check hosts;
 
     public HttpFeedSource(Feed feed, Optional<Secret> key, HttpClient client, Duration timeout, long maxBytes) {
+        this(feed, key, client, timeout, maxBytes, FeedHosts.configured());
+    }
+
+    public HttpFeedSource(Feed feed, Optional<Secret> key, HttpClient client, Duration timeout, long maxBytes,
+            FeedHosts.Check hosts) {
+        this.hosts = hosts;
         this.feed = feed;
         this.key = key;
         this.client = client;
@@ -51,6 +60,11 @@ public final class HttpFeedSource implements FeedSource {
 
     @Override
     public byte[] fetch() throws IOException {
+        try {
+            hosts.check(feed.liveUrl());
+        } catch (IOException e) {
+            throw new FeedFetchException(where() + e.getMessage(), 0);
+        }
         HttpRequest.Builder request = HttpRequest.newBuilder(feed.liveRequestUri(key))
                 .timeout(timeout)
                 .header("Accept", "application/x-protobuf, application/octet-stream")

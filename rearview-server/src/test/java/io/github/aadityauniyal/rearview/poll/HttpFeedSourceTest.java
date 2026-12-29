@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.aadityauniyal.rearview.feed.Feed;
+import io.github.aadityauniyal.rearview.feed.FeedHosts;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
 import io.github.aadityauniyal.rearview.feed.Secret;
@@ -84,6 +85,18 @@ class HttpFeedSourceTest {
         StringWriter text = new StringWriter();
         e.printStackTrace(new PrintWriter(text));
         return text.toString();
+    }
+
+    @Test
+    void refusesAPrivateHostBeforeSendingAnything() {
+        Feed feed = feed(KeyPlacement.QUERY_PARAMETER, "key");
+        HttpFeedSource source = new HttpFeedSource(feed, Optional.of(Secret.of(KEY)),
+                HttpFeedSource.defaultClient(Duration.ofSeconds(2)), Duration.ofSeconds(5),
+                HttpFeedSource.DEFAULT_MAX_BYTES, FeedHosts.publicOnly());
+        FeedFetchException refused = assertThrows(FeedFetchException.class, source::fetch);
+        assertTrue(refused.getMessage().contains("private or local address"), refused.getMessage());
+        assertFalse(refused.getMessage().contains("s3cr3t"), "the key stays out of the message");
+        assertEquals(null, last.get(), "no request reached the server");
     }
 
     @Test

@@ -82,6 +82,16 @@
                     <mainClass>io.github.aadityauniyal.rearview.Main</mainClass>
                 </configuration>
             </plugin>
+            <!-- The tests serve feeds from this machine; the server itself refuses private hosts (FeedHosts). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <rearview.feeds.allowPrivateHosts>true</rearview.feeds.allowPrivateHosts>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

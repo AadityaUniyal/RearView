@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.rearview.gtfs;
 
+import io.github.aadityauniyal.rearview.feed.FeedHosts;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -128,35 +130,76 @@ public final class StaticGtfsLoader {
         }
     }
 
+    /** Redirects a timetable fetch follows at most. */
+    public static final int MAX_REDIRECTS = 5;
+
+    /** {@link #http(URI, HttpClient, Duration, long, FeedHosts.Check)} with the server's host check. */
+    public static Fetcher http(URI url, HttpClient client, Duration timeout, long maxBytes) {
+        return http(url, client, timeout, maxBytes, FeedHosts.configured());
+    }
+
     /**
      * Fetches over HTTP with conditional headers. No key is sent: static GTFS is published openly by the
-     * publishers RearView has met so far. Because no key is sent, redirects to other HTTPS hosts, such as a
-     * download mirror, are safe to follow.
+     * publishers RearView has met so far. Because no key is sent, redirects to other hosts, such as a download
+     * mirror, are followed, up to {@link #MAX_REDIRECTS} and never from HTTPS to plain HTTP. They are followed here
+     * rather than by the client, so every host, the first and each one redirected to, passes {@code hosts} before
+     * a request is sent to it.
      */
-    public static Fetcher http(URI url, HttpClient client, Duration timeout, long maxBytes) {
+    public static Fetcher http(URI url, HttpClient client, Duration timeout, long maxBytes, FeedHosts.Check hosts) {
         return (etag, lastModified) -> {
-            HttpRequest.Builder request = HttpRequest.newBuilder(url).timeout(timeout)
-                    .header("User-Agent", "RearView static GTFS loader").GET();
-            etag.ifPresent(value -> request.header("If-None-Match", value));
-            lastModified.ifPresent(value -> request.header("If-Modified-Since", value));
-            HttpResponse<InputStream> response;
-            try {
-                response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted", e);
-            }
-            try (InputStream body = response.body()) {
-                byte[] bytes = response.statusCode() == 200 ? readLimited(body, maxBytes) : new byte[0];
-                return new Response(response.statusCode(), bytes, response.headers().firstValue("ETag"),
-                        response.headers().firstValue("Last-Modified"));
+            URI at = url;
+            for (int redirects = 0; ; redirects++) {
+                hosts.check(at);
+                HttpRequest.Builder request = HttpRequest.newBuilder(at).timeout(timeout)
+                        .header("User-Agent", "RearView static GTFS loader").GET();
+                etag.ifPresent(value -> request.header("If-None-Match", value));
+                lastModified.ifPresent(value -> request.header("If-Modified-Since", value));
+                HttpResponse<InputStream> response;
+                try {
+                    response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", e);
+                }
+                try (InputStream body = response.body()) {
+                    int status = response.statusCode();
+                    if (isRedirect(status)) {
+                        if (redirects == MAX_REDIRECTS) {
+                            throw new IOException("more than " + MAX_REDIRECTS + " redirects");
+                        }
+                        at = redirectTarget(at, response.headers().firstValue("Location"));
+                        continue;
+                    }
+                    byte[] bytes = status == 200 ? readLimited(body, maxBytes) : new byte[0];
+                    return new Response(status, bytes, response.headers().firstValue("ETag"),
+                            response.headers().firstValue("Last-Modified"));
+                }
             }
         };
     }
 
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    private static URI redirectTarget(URI from, Optional<String> location) throws IOException {
+        URI to;
+        try {
+            to = from.resolve(location.orElseThrow(() -> new IOException("a redirect with no Location")));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("a redirect to an unreadable location");
+        }
+        String scheme = to.getScheme() == null ? "" : to.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("https") && !(scheme.equals("http") && "http".equalsIgnoreCase(from.getScheme()))) {
+            throw new IOException("a redirect from " + from.getScheme() + " to " + to.getScheme() + " is not followed");
+        }
+        return to;
+    }
+
+    /** A client that leaves redirects to {@link #http}, so each is checked before it is followed. */
     public static HttpClient defaultClient(Duration connectTimeout) {
         return HttpClient.newBuilder().connectTimeout(connectTimeout)
-                .followRedirects(HttpClient.Redirect.NORMAL).build();
+                .followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     private static byte[] readLimited(InputStream body, long maxBytes) throws IOException {

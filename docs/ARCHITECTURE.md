@@ -389,9 +389,16 @@ measure is null rather than zero.
   finished with no figures: the page shows no figures for them rather than wrong ones. A quicker restart loses
   nothing. A gap in the publisher's own feed while the server polls it is not yet told apart from missing
   buses; the feed health report is where it should show.
-- **The feed test fetches from the server**, so a signed-in admin can make the server request any URL; redirects
-  are refused, responses are capped at 32 MB, and only admins can do it. Run the server where it cannot reach
-  anything private.
+- **The server fetches the URLs admins give**, for the feed test, polling and timetables. So that a stolen
+  session cannot use it to reach the server's own network, such as a database beside it or a cloud's metadata
+  service, a URL is fetched only if every address of its host is public: loopback, private, link-local,
+  carrier-grade NAT, unique local IPv6, multicast and reserved ranges are refused, IPv4 inside IPv6 is judged by its
+  IPv4 address, and the check is made before every request. Live feeds never follow a redirect; timetables follow
+  up to five, never from HTTPS to HTTP, each checked like the first. Responses are capped (32 MB live, 256 MB
+  timetables). The check resolves the host name and the HTTP client resolves it again, so a name whose answer
+  changes in between (DNS rebinding) could still get past it; on a cloud machine, also require tokens for the
+  metadata service and block it from the server's process. Tests and local development, which serve feeds from
+  the same machine, set the system property `rearview.feeds.allowPrivateHosts=true`.
 - **Admin accounts:** the first admin is created at first start from the server console (`serve --store DIR`
   asks for one when there is none; `create-admin` adds one to a store no server is using). The password is read
   at the console, never from an argument, and needs at least 12 characters. Passwords are stored as PBKDF2 with
