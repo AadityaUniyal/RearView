@@ -156,7 +156,7 @@ has feeds for.
 - [x] Crash recovery time
 - [x] `docs/EVALUATION.md` with results, hardware and what lost
 - [x] Block cache for Sediment
-- [ ] Measure the block cache against the numbers above
+- [x] Measure the block cache against the numbers above
 - [x] Block cache counters on the Under the hood page
 
 ## Phase 10: Deploy and validate with users

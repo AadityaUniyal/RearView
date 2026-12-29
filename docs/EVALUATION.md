@@ -280,3 +280,49 @@ numbers point to, each to be measured the same way, are:
 1. a block cache;
 2. block compression;
 3. letting writes continue into a new memtable while more than one older one is flushed.
+
+### After adding a block cache
+
+Sediment now keeps data blocks it has read in an 8 MiB block cache (see ARCHITECTURE.md). The `Benchmark`
+workflow replays the same recording into Sediment twice, with the cache and with it off, on the same runner in
+the same job ([run 52472826808](https://github.com/AadityaUniyal/RearView/actions/runs/52472826808): AMD EPYC
+7763, 4 vCPUs). That runner was a different CPU from the one above, so compare rows within this table, not with
+the earlier one.
+
+| Store | Pings/s | Write p50 / p99 | Bus track p50 / p99 | Route window p50 / p99 | Block reads from the cache |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sediment, cache off | 154,593 | 8,859 / 150,595 | 527 / 1,528 | 6,635 / 17,309 | none |
+| Sediment, 8 MiB cache | 160,072 | 8,695 / 148,075 | 349 / 1,332 | 3,741 / 13,770 | 95.7% |
+| RocksDB | 221,278 | 11,475 / 16,024 | 167 / 318 | 3,978 / 5,291 | – |
+| Postgres | 44,185 | 74,757 / 103,962 | 1,208 / 2,281 | 3,781 / 7,082 | – |
+
+The same JMH read benchmarks as above, on that runner, one fork each:
+
+| Operation | Cache off | 8 MiB | 32 MiB |
+| --- | ---: | ---: | ---: |
+| Get, key present | 5.71 ± 0.49 µs | 2.88 ± 0.07 µs | 2.91 ± 0.07 µs |
+| Get, key absent | 1.80 ± 0.03 µs | 1.56 ± 0.01 µs | 1.50 ± 0.02 µs |
+| One bus's 15 minutes | 74.4 ± 0.3 µs | 58.2 ± 0.9 µs | 47.4 ± 0.5 µs |
+| One route's 15 minutes | 1,519 ± 43 µs | 731 ± 22 µs | 705 ± 12 µs |
+
+What changed:
+
+- **Route windows are 44% faster in the replay (twice as fast in JMH), and now match RocksDB's median.** A route
+  window is one point lookup per ping, and consecutive pings of a bus sit in the same block, so most lookups find
+  the block the one before just read. Its p99 is still 2.6 times RocksDB's.
+- **Bus tracks are a third faster, but still twice as slow as RocksDB's.** A track is one scan over a few
+  neighbouring blocks, so it gains less from the cache. What is left was not measured part by part. The likely
+  costs are the merge over every level's iterator, the memtables included, for each scan, and decoding each
+  entry again.
+- **Writes did not change**, as expected: the cache serves reads. Sediment's write stalls on its small memtable
+  remain the larger gap.
+- **8 MiB is enough for this workload.** 32 MiB made point lookups no faster and tracks somewhat faster, so the
+  default stays at 8 MiB. This workload asks for random hours over the whole recording, which is hard on a cache.
+  In the server running a simulated city, where the reads are its own work on recent pings, 99% of block reads
+  came from the cache.
+
+A note on the laptop figures above. While measuring the cache, the laptop turned out to be running on battery,
+which throttles its CPU; runs of the same code slowed by more than half within the session, so those runs were
+not used. Whether it was on battery during the earlier laptop runs was not recorded. That may explain why its
+JMH lookups (51 µs for a get that finds its key) were about nine times slower than the runner's (5.7 µs, cache
+off). The runner's figures are the ones to rely on, and laptop runs should be made on mains power from now on.
