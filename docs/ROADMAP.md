@@ -145,7 +145,7 @@ has feeds for.
 - [x] Replay page
 - [x] Live context layer
 - [x] Under the hood page
-- [ ] Admin pages: feed list, add and edit form with a connection test, feed health report
+- [x] Admin pages: feed list, add and edit form with a connection test, feed health report
 - [ ] Each city's pages credit its feed's publisher as the licence asks, and state that RearView is unofficial
 
 ## Phase 9: Benchmarks and evaluation

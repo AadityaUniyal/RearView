@@ -1,6 +1,7 @@
 package io.github.aadityauniyal.rearview.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.transit.realtime.GtfsRealtime.FeedEntity;
@@ -19,6 +20,7 @@ import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
 import io.github.aadityauniyal.rearview.feed.Secret;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfsLoader;
+import io.github.aadityauniyal.rearview.health.HealthWindow;
 import io.github.aadityauniyal.rearview.poll.FeedSource;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -164,6 +166,25 @@ public class LiveFeedRunnerTest {
         // A feed polled for the first time finishes its first whole hour, so none is done yet.
         waitFor("the summarizer's note", () -> live.state("delhi-buses").detail().endsWith("no hour finished yet"));
         assertTrue(reliability.watermark(7).isEmpty());
+    }
+
+    @Test
+    void aPolledFeedsHealthIsMeasuredFromItsSnapshotsUntilItIsStopped() throws Exception {
+        LiveFeedRunner live = runner(0);
+        assertTrue(live.health("delhi-buses").isEmpty());
+        live.start(settings("delhi-buses", "delhi", 7), Optional.empty());
+
+        waitFor("a measured snapshot", () -> !live.health("delhi-buses").isEmpty()
+                && live.health("delhi-buses").get(0).health().snapshots() > 0);
+        HealthWindow.Period today = live.health("delhi-buses").get(0);
+        assertFalse(today.complete());
+        assertEquals(1, today.health().vehiclesMax());
+        assertEquals(1.0, today.health().tripShare());
+        // Matched against the feed's own timetable.
+        assertEquals(1, today.health().liveTripsInStaticGtfs());
+
+        live.stop("delhi-buses");
+        assertTrue(live.health("delhi-buses").isEmpty());
     }
 
     @Test

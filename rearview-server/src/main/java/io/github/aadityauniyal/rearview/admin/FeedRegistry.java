@@ -3,6 +3,7 @@ package io.github.aadityauniyal.rearview.admin;
 import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.Secret;
+import io.github.aadityauniyal.rearview.health.HealthWindow;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
@@ -107,6 +108,17 @@ public final class FeedRegistry {
             return new FeedRunner.RunState("needs a key", "edit the feed to give its key");
         }
         return runner.state(id);
+    }
+
+    /** How usable a feed's snapshots have been lately; nothing for a feed that is not being polled. */
+    public List<HealthWindow.Period> health(String id) throws IOException {
+        FeedRunner current;
+        synchronized (this) {
+            existing(id);
+            current = runner;
+        }
+        // Outside the lock: measuring a large city takes a moment, and admins' changes need not wait for it.
+        return current.health(id);
     }
 
     /** Adds a feed, active, under a feed number no feed has had. */

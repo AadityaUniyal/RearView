@@ -170,6 +170,23 @@ class AdminFeedsControllerTest {
     }
 
     @Test
+    void aFeedsHealthReportSaysWhatItIsDoingAndIsEmptyWhileItIsNotPolled() {
+        String id = "health-" + suffix;
+        assertEquals(201, send("POST", "/api/admin/feeds", feed(id, "health-" + suffix)).status());
+
+        Api.Answer health = send("GET", "/api/admin/feeds/" + id + "/health", null);
+        assertEquals(200, health.status(), health.body());
+        assertEquals(id, health.json().get("id").asString());
+        // This server has no store, so nothing is polled and there is nothing to measure.
+        assertEquals("not polled", health.json().get("state").asString());
+        assertEquals(0, health.json().get("periods").size());
+
+        Api.Answer missing = send("GET", "/api/admin/feeds/no-such-" + suffix + "/health", null);
+        assertEquals(404, missing.status(), missing.body());
+        assertEquals(401, api.send("GET", "/api/admin/feeds/" + id + "/health", null, null, null).status());
+    }
+
+    @Test
     void aFeedIsTestedBeforeAndAfterItIsSaved() {
         String id = "test-" + suffix;
         Api.Answer draft = send("POST", "/api/admin/feeds/test", feed(id, id));

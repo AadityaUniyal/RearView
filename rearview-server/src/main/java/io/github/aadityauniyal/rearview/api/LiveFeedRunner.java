@@ -8,6 +8,7 @@ import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.Secret;
 import io.github.aadityauniyal.rearview.gtfs.GtfsReader;
 import io.github.aadityauniyal.rearview.gtfs.StaticGtfsLoader;
+import io.github.aadityauniyal.rearview.health.HealthWindow;
 import io.github.aadityauniyal.rearview.ingest.IngestResult;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.ingest.LatestPositions;
@@ -44,6 +45,9 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
 
     /** How often a loaded timetable is checked for a new version. */
     public static final Duration TIMETABLE_REFRESH = Duration.ofHours(6);
+
+    /** How long each period of a feed's health report runs. */
+    public static final Duration HEALTH_PERIOD = Duration.ofDays(1);
 
     /** How often each served feed finishes its due hours and recomputes late ones. */
     public static final Duration SUMMARIZE_EVERY = Duration.ofMinutes(1);
@@ -116,6 +120,7 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
         final LatestPositions live;
         final FeedPoller poller;
         final LiveReliability figures;
+        final HealthWindow health;
         boolean stopped;
         boolean serving;
         String state = "loading timetable";
@@ -128,6 +133,7 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
             this.settings = settings;
             this.timetable = new StaticGtfsLoader(sources.timetable(settings.feed()), new GtfsReader(), clock);
             this.live = new LatestPositions(settings.number());
+            this.health = new HealthWindow(clock.instant(), HEALTH_PERIOD);
             PingStore watched = live.watching(pings);
             this.figures = new LiveReliability(settings.number(), pings, reliability,
                     () -> timetable.current().orElseThrow(), clock);
@@ -135,6 +141,8 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
             this.poller = new FeedPoller(settings.feed(), sources.live(settings.feed(), key), new SnapshotListener() {
                 @Override
                 public void onSnapshot(Feed feed, Instant fetchedAt, byte[] bytes) {
+                    // Measured whether or not it can be stored: a feed's health is about what it sends.
+                    health.add(fetchedAt, bytes);
                     try {
                         IngestResult result = ingester.ingest(fetchedAt, bytes);
                         figures.snapshotStored(fetchedAt);
@@ -258,6 +266,16 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
         }
         return new RunState(feed.state, feed.figuresNote.isEmpty() ? feed.detail
                 : feed.detail + "; " + feed.figuresNote);
+    }
+
+    @Override
+    public List<HealthWindow.Period> health(String feedId) {
+        Running feed;
+        synchronized (this) {
+            feed = running.get(feedId);
+        }
+        // Outside the lock: measuring takes a moment for a large city, and polling must not wait for it.
+        return feed == null ? List.of() : feed.health.periods(clock.instant(), feed.timetable.current());
     }
 
     @Override

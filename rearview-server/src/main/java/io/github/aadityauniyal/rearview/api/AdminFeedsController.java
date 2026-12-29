@@ -8,6 +8,8 @@ import io.github.aadityauniyal.rearview.feed.Feed;
 import io.github.aadityauniyal.rearview.feed.FeedStatus;
 import io.github.aadityauniyal.rearview.feed.KeyPlacement;
 import io.github.aadityauniyal.rearview.feed.Secret;
+import io.github.aadityauniyal.rearview.health.FeedHealth;
+import io.github.aadityauniyal.rearview.health.HealthWindow;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -63,6 +65,14 @@ public class AdminFeedsController {
     }
 
     public record FeedList(List<FeedView> feeds) {
+    }
+
+    /** @param periods the day under way, then the whole day before it; none while the feed is not polled */
+    public record HealthView(String id, String state, String stateDetail, List<PeriodView> periods) {
+    }
+
+    /** @param complete false for the period still under way, whose {@code to} is now */
+    public record PeriodView(String from, String to, boolean complete, FeedHealth health) {
     }
 
     public record TestView(boolean ok, String message, List<String> warnings, int bytes, int vehicles, int withTrip,
@@ -125,6 +135,19 @@ public class AdminFeedsController {
             return null;
         });
         return ResponseEntity.noContent().build();
+    }
+
+    /** How usable the feed's snapshots have been, from what this server has polled of it. */
+    @GetMapping("/api/admin/feeds/{id}/health")
+    public HealthView health(@PathVariable("id") String id) {
+        existing(id);
+        FeedRunner.RunState state = call(() -> registry.state(id));
+        List<PeriodView> periods = new ArrayList<>();
+        for (HealthWindow.Period period : call(() -> registry.health(id))) {
+            periods.add(new PeriodView(period.from().toString(), period.to().toString(), period.complete(),
+                    period.health()));
+        }
+        return new HealthView(id, state.state(), state.detail(), periods);
     }
 
     /** Tests a feed before it is saved; the key, if it needs one, comes in the request. */

@@ -322,6 +322,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET`, `PUT`, `DELETE /api/admin/feeds/{id}` | one feed; replacing its settings; removing it |
 | `POST /api/admin/feeds/{id}/pause`, `/resume` | stopping and restarting its polling and its city |
 | `POST /api/admin/feeds/test`, `/api/admin/feeds/{id}/test` | fetching a feed once, before or after saving it, and saying whether RearView can use it |
+| `GET /api/admin/feeds/{id}/health` | the feed's state, and how usable its snapshots have been today and the whole day before, measured from what this server fetched |
 
 Every city has a short name for its URLs (`delhi`), lower-case letters, digits and hyphens, and one feed of its
 own. Errors are `{"error": "..."}` with a message written for the client; no stack trace or exception message
@@ -355,7 +356,10 @@ measure is null rather than zero.
 - **Adding a feed** is done by a signed-in admin on the web app. Before a feed is saved, the server can fetch it
   once and say what it found: how many vehicles, how many name a trip, how old the snapshot is, and what to fix
   when it fails. While it runs, the feed health report (vehicles per snapshot, seconds between pings, share with
-  trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be trusted.
+  trip ids, duplicates, trip ids matched in the static GTFS) shows whether its figures can be trusted. It is
+  measured from every snapshot fetched, whether or not it could be stored, over the day under way and the whole
+  day before (days counted from when the feed started polling); older days are dropped, so it needs no store.
+  Each snapshot is parsed a second time for it, which costs far less than the fetch.
 - **Running a feed:** an active feed's static GTFS is loaded first, tried again every 5 minutes until it loads
   and checked for a new version every 6 hours; its city is served once the timetable is in, and its live feed is
   polled into the store from then on. Pausing stops both; removing a feed also forgets its settings and key, and
@@ -450,6 +454,12 @@ before each build, because bundlers move MapLibre's module away from the worker 
   seconds while the page is in view: files and bytes per level as a table with a bar on one linear scale, write
   and space amplification, the share of table files Bloom filters skipped, writes held back, and flushes and
   compactions since the page was opened. A server that keeps its data in memory says so instead.
+- **Admin:** `/admin`, kept out of search engines. A sign-in form, then every feed with its state in words and a
+  mark whose shape differs by state, refreshed every 15 seconds. A feed's page edits its settings (a key left
+  empty keeps the stored one; a key is never shown), tests the connection before or after saving, pauses and
+  removes it, and shows its health report. The session token is kept in the tab's sessionStorage and sent in the
+  Authorization header by the page itself, so it is gone when the tab closes and another site cannot use it; any
+  401 clears it and asks for the sign-in again.
 
 ### Deployment
 

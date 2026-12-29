@@ -63,7 +63,7 @@ public record FeedHealth(
         warnings = List.copyOf(warnings);
     }
 
-    /** The report as text, for the console and, later, the admin pages. */
+    /** The report as text, for the console; the admin pages show the same figures from the API. */
     public String toText() {
         StringBuilder out = new StringBuilder();
         line(out, "snapshots", snapshots + (unparseable > 0 ? " (" + unparseable + " not GTFS-Realtime)" : "")

@@ -668,3 +668,253 @@ button {
   font-size: 0.85rem;
   color: var(--ink-soft);
 }
+
+/* Admin pages. */
+.admin-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-bar span {
+  margin-left: auto;
+}
+
+.admin button:not(.primary, .link-button),
+.admin .button:not(.primary) {
+  background: var(--card);
+  color: var(--ink);
+}
+
+.admin button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.admin button.danger {
+  border-color: #9b1c1c;
+  color: #9b1c1c;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.button {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: none;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sign-in {
+  max-width: 360px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.field > span:first-child,
+.field > label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.field input[readonly] {
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.field-help {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.with-unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.with-unit input {
+  width: 6em;
+}
+
+.feed-form fieldset {
+  margin: 0 0 16px;
+  padding: 12px 16px 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.feed-form legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.form-problem {
+  padding: 10px 12px;
+  border: 1px solid #e9b4b4;
+  border-radius: 8px;
+  background: #fdecec;
+  color: #7f1d1d;
+}
+
+/* A feed's state: its words, a mark whose shape differs by state, and a tint. */
+.state-pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.state-pill.good {
+  background: #e3f2e8;
+  color: #1d5e34;
+}
+
+.state-pill.warning {
+  background: #fbf0d6;
+  color: #6e4500;
+}
+
+.state-pill.critical {
+  background: #fbe4e4;
+  color: #8f1d1d;
+}
+
+.state-pill.neutral {
+  background: var(--paper);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+
+.state-detail,
+.feed-ids {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.feeds,
+.health-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.feeds th,
+.feeds td,
+.health-table th,
+.health-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.feeds thead th {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.feeds .num,
+.health-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.health-table th {
+  font-weight: 400;
+}
+
+.feed-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.feed-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.test-result {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.test-result.good {
+  border-color: #a9d3b6;
+}
+
+.test-result.critical {
+  border-color: #e9b4b4;
+}
+
+.test-result p {
+  margin: 4px 0;
+}
+
+.warnings {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warnings li {
+  margin: 4px 0;
+  color: #6e4500;
+}
+
+.health-period h3 {
+  margin: 20px 0 6px;
+  font-size: 1rem;
+}
