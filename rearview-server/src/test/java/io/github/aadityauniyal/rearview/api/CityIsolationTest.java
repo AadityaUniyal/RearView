@@ -83,7 +83,7 @@ class CityIsolationTest {
         LatestPositions delhiLive = new LatestPositions(DELHI_FEED);
         LatestPositions mumbaiLive = new LatestPositions(MUMBAI_FEED);
         cities.add(new City("delhi", "Delhi", DELHI_FEED, () -> delhi, delhiLive.watching(store), reliability,
-                delhiLive));
+                delhiLive, new City.Credit("Delhi publisher", "Shared under its open data licence.")));
         cities.add(new City("mumbai", "Mumbai", MUMBAI_FEED, () -> mumbai, mumbaiLive.watching(store), reliability,
                 mumbaiLive));
 
@@ -130,6 +130,8 @@ class CityIsolationTest {
         assertEquals("Delhi", delhi.get("name").asString());
         assertEquals("Asia/Kolkata", delhi.get("timezone").asString());
         assertEquals(4, delhi.get("routes").asInt());
+        assertEquals("Delhi publisher", delhi.get("publisher").asString());
+        assertEquals("Shared under its open data licence.", delhi.get("licenceNote").asString());
         JsonNode bounds = delhi.get("bounds");
         assertEquals(77.2, bounds.get("west").asDouble(), 1e-9);
         assertEquals(28.601, bounds.get("south").asDouble(), 1e-9);
@@ -138,6 +140,7 @@ class CityIsolationTest {
         JsonNode mumbai = list.get(slugs.indexOf("mumbai"));
         assertEquals("UTC", mumbai.get("timezone").asString(), "a timetable that names no zone counts in UTC");
         assertEquals(1, mumbai.get("routes").asInt());
+        assertEquals("", mumbai.get("publisher").asString(), "a city with no one to credit says so with nothing");
     }
 
     @Test

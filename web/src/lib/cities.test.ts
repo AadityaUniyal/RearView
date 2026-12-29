@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { City } from "./api";
-import { boundsOf, centreOf, cityPoints, matching, routeCount } from "./cities";
+import { boundsOf, centreOf, cityPoints, creditLines, matching, routeCount } from "./cities";
 
 function city(slug: string, name: string, bounds: City["bounds"] = null, routes = 3): City {
-  return { slug, name, timezone: "Asia/Kolkata", routes, bounds };
+  return { slug, name, timezone: "Asia/Kolkata", routes, bounds, publisher: "", licenceNote: "" };
 }
 
 const delhi = city("delhi", "Delhi", { west: 76.8, south: 28.4, east: 77.4, north: 28.9 }, 600);
@@ -41,5 +41,24 @@ describe("routeCount", () => {
     expect(routeCount(1)).toBe("1 route");
     expect(routeCount(3)).toBe("3 routes");
     expect(routeCount(123456)).toBe("1,23,456 routes");
+  });
+});
+
+describe("creditLines", () => {
+  it("credits the publisher with its licence's words, then says RearView is not theirs", () => {
+    expect(creditLines("Example Transport", "Licensed under the open data licence; attribution required."))
+      .toEqual({
+        credit: "Bus data from Example Transport. Licensed under the open data licence; attribution required.",
+        unofficial: "RearView is an independent, unofficial project. It is not run by or for Example Transport or any "
+          + "transport authority.",
+      });
+  });
+
+  it("still says it is unofficial when there is no publisher to credit", () => {
+    expect(creditLines(" ", "")).toEqual({
+      credit: null,
+      unofficial: "RearView is an independent, unofficial project, not run by or for any transport authority.",
+    });
+    expect(creditLines("", "Some note").credit).toBe("Some note");
   });
 });

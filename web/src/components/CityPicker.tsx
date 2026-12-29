@@ -127,6 +127,12 @@ export default function CityPicker() {
             )}
           </>
         )}
+        <footer className="credit">
+          <p>
+            RearView is an independent, unofficial project, not run by or for any transport authority. Each
+            city&apos;s pages credit who publishes its data.
+          </p>
+        </footer>
       </aside>
     </div>
   );

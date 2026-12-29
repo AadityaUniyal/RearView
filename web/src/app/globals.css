@@ -918,3 +918,16 @@ button {
   margin: 20px 0 6px;
   font-size: 1rem;
 }
+
+/* Whose data a city's pages show, and that RearView is not theirs. */
+.credit {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.credit p {
+  margin: 0 0 4px;
+}

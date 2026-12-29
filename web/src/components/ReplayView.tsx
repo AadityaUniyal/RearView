@@ -7,14 +7,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, cities as loadCities, directions as loadDirections, replay as loadReplay, routes as loadRoutes,
   type Direction, type Route,
+  type City,
 } from "../lib/api";
 import {
   busesAt, clock, isDate, SPEEDS, today, trails as toTrails, WINDOW_HOURS, windowFor, yesterday, type Trail,
 } from "../lib/replay";
 import { routeLine, stopsBounds } from "../lib/routes";
+import CityCredit from "./CityCredit";
 import MapView from "./MapView";
 
-type Setup = { route: Route; directions: Direction[]; zone: string };
+type Setup = { route: Route; directions: Direction[]; zone: string; place: City };
 type Loaded = { from: number; to: number; trails: Trail[]; truncated: boolean };
 
 const HOURS = Array.from({ length: 24 - WINDOW_HOURS + 1 }, (_, h) => h);
@@ -47,7 +49,7 @@ export default function ReplayView({ city, routeId }: { city: string; routeId: s
           setProblem("This route is not served any more.");
           return;
         }
-        setSetup({ route, directions, zone: here.timezone });
+        setSetup({ route, directions, zone: here.timezone, place: here });
       })
       .catch((e: unknown) => {
         if (!abort.signal.aborted) {
@@ -238,6 +240,7 @@ export default function ReplayView({ city, routeId }: { city: string; routeId: s
             )}
           </div>
         )}
+        {setup && <CityCredit publisher={setup.place.publisher} licenceNote={setup.place.licenceNote} />}
       </aside>
     </div>
   );

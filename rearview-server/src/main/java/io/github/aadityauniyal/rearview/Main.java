@@ -358,7 +358,9 @@ public final class Main {
             }
         }, 1, 1, TimeUnit.MINUTES);
         context.getBean(Cities.class).add(new City(SIMULATED_CITY, "Simulated city", SIMULATED_FEED_NUMBER,
-                () -> gtfs, pings, reliability, live));
+                () -> gtfs, pings, reliability, live, new City.Credit("",
+                        "Simulated: made-up buses, timetable and positions for trying RearView, not any real "
+                                + "city's.")));
         polling.start(new FeedPoller(simulatedFeed(), new SimulatedCitySource(simulated, wall), listener, wall));
     }
 

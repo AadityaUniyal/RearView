@@ -145,6 +145,7 @@ public class LiveFeedRunnerTest {
         City city = cities.find("delhi").orElseThrow();
         assertEquals(7, city.feed());
         assertEquals("Delhi", city.name());
+        assertEquals(new City.Credit("Delhi buses", ""), city.credit());
         assertEquals(1, city.timetable().get().trips().size());
         waitFor("a stored ping", () -> city.live().size() == 1);
         long now = Instant.now().toEpochMilli();

@@ -6,9 +6,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, cities as loadCities, directions as loadDirections, routes as loadRoutes, type Direction, type Route,
+  type City,
 } from "../lib/api";
 import { directionIndex, directionName, routeDetail, routeLine, stopPoints, stopsBounds } from "../lib/routes";
 import LiveLayer from "./LiveLayer";
+import CityCredit from "./CityCredit";
 import MapView from "./MapView";
 import WaitHeatmap from "./WaitHeatmap";
 
@@ -16,7 +18,7 @@ type State =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
   | { kind: "missing" }
-  | { kind: "ready"; route: Route; directions: Direction[]; zone: string };
+  | { kind: "ready"; route: Route; directions: Direction[]; zone: string; place: City | null };
 
 /** One route: its stops in each direction, on the map and as a list, with one stop chosen. */
 export default function RouteView({ city, routeId }: { city: string; routeId: string }) {
@@ -35,8 +37,9 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
       loadCities({ signal: abort.signal })])
       .then(([all, directions, places]) => {
         const route = all.find((r) => r.id === routeId);
-        const zone = places.find((c) => c.slug === city)?.timezone ?? "UTC";
-        setState(route ? { kind: "ready", route, directions, zone } : { kind: "missing" });
+        const place = places.find((c) => c.slug === city) ?? null;
+        const zone = place?.timezone ?? "UTC";
+        setState(route ? { kind: "ready", route, directions, zone, place } : { kind: "missing" });
       })
       .catch((e: unknown) => {
         if (abort.signal.aborted) {
@@ -185,6 +188,9 @@ export default function RouteView({ city, routeId }: { city: string; routeId: st
               </>
             )}
           </>
+        )}
+        {state.kind === "ready" && state.place && (
+          <CityCredit publisher={state.place.publisher} licenceNote={state.place.licenceNote} />
         )}
       </aside>
     </div>

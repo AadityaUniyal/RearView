@@ -307,7 +307,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/cities` | the cities served, by short name, with each one's time zone, number of routes and the area its buses' stops cover |
+| `GET /api/cities` | the cities served, by short name, with each one's time zone, number of routes, the area its buses' stops cover, and its feed's publisher and licence note |
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
@@ -454,6 +454,9 @@ before each build, because bundlers move MapLibre's module away from the worker 
   seconds while the page is in view: files and bytes per level as a table with a bar on one linear scale, write
   and space amplification, the share of table files Bloom filters skipped, writes held back, and flushes and
   compactions since the page was opened. A server that keeps its data in memory says so instead.
+- **Credit:** every city's pages (the city, its routes and their replays) end with the publisher's credit and
+  the licence note the admin entered for its feed, then say that RearView is independent and unofficial, not run
+  by or for that publisher or any transport authority. The home page says the same before any city is chosen.
 - **Admin:** `/admin`, kept out of search engines. A sign-in form, then every feed with its state in words and a
   mark whose shape differs by state, refreshed every 15 seconds. A feed's page edits its settings (a key left
   empty keeps the stored one; a key is never shown), tests the connection before or after saving, pauses and

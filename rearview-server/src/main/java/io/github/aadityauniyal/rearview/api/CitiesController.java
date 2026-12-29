@@ -13,8 +13,11 @@ public class CitiesController {
      * @param timezone the zone its hours are counted in; UTC where its timetable names none
      * @param routes   routes in its current timetable
      * @param bounds   the area its buses' stops cover, for a map; null when its timetable places none
+     * @param publisher   who publishes its data, to be credited on its pages; empty when there is no one
+     * @param licenceNote what the publisher's licence asks its pages to say
      */
-    public record CityView(String slug, String name, String timezone, int routes, TimetableIndex.Bounds bounds) {
+    public record CityView(String slug, String name, String timezone, int routes, TimetableIndex.Bounds bounds,
+            String publisher, String licenceNote) {
     }
 
     public record CitiesView(List<CityView> cities) {
@@ -34,7 +37,7 @@ public class CitiesController {
         List<CityView> views = cities.all().stream().map(city -> {
             TimetableIndex index = timetables.index(city);
             return new CityView(city.slug(), city.name(), index.zone().getId(), index.routes().size(),
-                    index.bounds().orElse(null));
+                    index.bounds().orElse(null), city.credit().publisher(), city.credit().licenceNote());
         }).toList();
         return new CitiesView(views);
     }

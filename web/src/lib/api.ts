@@ -10,6 +10,10 @@ export type City = {
   routes: number;
   /** The area its routes' stops cover; null when its timetable places no stop. */
   bounds: { west: number; south: number; east: number; north: number } | null;
+  /** Who publishes its data, credited on its pages; empty when there is no one. */
+  publisher: string;
+  /** What the publisher's licence asks its pages to say. */
+  licenceNote: string;
 };
 
 /** An answer the API refused or could not give, with a message fit to show. */

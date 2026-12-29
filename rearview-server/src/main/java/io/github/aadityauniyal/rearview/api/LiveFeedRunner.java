@@ -197,7 +197,8 @@ public final class LiveFeedRunner implements FeedRunner, AutoCloseable {
                 FeedSettings settings = feed.settings;
                 try {
                     cities.add(new City(settings.slug(), settings.feed().city(), settings.number(),
-                            () -> feed.timetable.current().orElseThrow(), pings, reliability, feed.live));
+                            () -> feed.timetable.current().orElseThrow(), pings, reliability, feed.live,
+                            new City.Credit(settings.feed().agency(), settings.feed().licenceNote())));
                 } catch (IllegalArgumentException e) {
                     feed.state = "failing";
                     feed.detail = e.getMessage();

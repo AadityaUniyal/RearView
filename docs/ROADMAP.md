@@ -146,7 +146,7 @@ has feeds for.
 - [x] Live context layer
 - [x] Under the hood page
 - [x] Admin pages: feed list, add and edit form with a connection test, feed health report
-- [ ] Each city's pages credit its feed's publisher as the licence asks, and state that RearView is unofficial
+- [x] Each city's pages credit its feed's publisher as the licence asks, and state that RearView is unofficial
 
 ## Phase 9: Benchmarks and evaluation
 

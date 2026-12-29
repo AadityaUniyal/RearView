@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, cities as loadCities, type City } from "../lib/api";
 import { boundsOf, routeCount } from "../lib/cities";
 import LiveLayer from "./LiveLayer";
+import CityCredit from "./CityCredit";
 import MapView from "./MapView";
 import RoutePicker from "./RoutePicker";
 
@@ -72,6 +73,7 @@ export default function CityView({ slug }: { slug: string }) {
             </p>
             <LiveLayer map={map} city={city.slug} routeId={null} zone={city.timezone} />
             <RoutePicker city={city.slug} />
+            <CityCredit publisher={city.publisher} licenceNote={city.licenceNote} />
           </>
         )}
       </aside>
