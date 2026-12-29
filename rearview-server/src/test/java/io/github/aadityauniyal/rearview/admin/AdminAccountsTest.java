@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,6 +71,38 @@ class AdminAccountsTest {
             accounts.signIn("nobody", PASSWORD.clone());
         }
         assertTrue(accounts.signIn("nobody", PASSWORD.clone()).retryAfter().isPresent());
+    }
+
+    @Test
+    void namesNoAccountCouldHaveAreRefusedWithoutBeingRemembered() throws IOException {
+        SignInThrottle throttle = new SignInThrottle(clock);
+        AdminAccounts guarded = new AdminAccounts(new PasswordHasher(1_000), throttle);
+        for (String name : new String[] {"x".repeat(1_000_000), "Asha", "", "a b"}) {
+            for (int i = 0; i < 6; i++) {
+                AdminAccounts.SignIn result = guarded.signIn(name, PASSWORD.clone());
+                assertFalse(result.ok());
+                assertEquals(Optional.empty(), result.retryAfter(), "never locked, as never counted");
+            }
+        }
+        assertEquals(0, throttle.remembered());
+    }
+
+    @Test
+    void saysTheServerIsBusyWhenNoPasswordCheckIsFree() throws IOException {
+        Semaphore checks = new Semaphore(1);
+        AdminAccounts gated = new AdminAccounts(new PasswordHasher(1_000), new SignInThrottle(clock), checks,
+                Duration.ZERO);
+        gated.create("asha", PASSWORD.clone());
+        checks.acquireUninterruptibly();
+        for (int i = 0; i < 10; i++) {
+            AdminAccounts.SignIn busy = gated.signIn("asha", PASSWORD.clone());
+            assertFalse(busy.ok());
+            assertTrue(busy.busy());
+            assertEquals(Optional.of(Duration.ofSeconds(1)), busy.retryAfter());
+        }
+        checks.release();
+        assertTrue(gated.signIn("asha", PASSWORD.clone()).ok(), "busy answers did not count as failures");
+        assertEquals(1, checks.availablePermits(), "the check gave its permit back");
     }
 
     @Test

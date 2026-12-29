@@ -51,6 +51,10 @@ public class AdminSessionController {
         } finally {
             PasswordHasher.clear(password);
         }
+        if (result.busy()) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "1")
+                    .body(new ApiErrors.Error("the server is busy checking other sign-ins; try again in a moment"));
+        }
         if (result.retryAfter().isPresent()) {
             long seconds = Math.max(1, (result.retryAfter().get().toMillis() + 999) / 1000);
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", String.valueOf(seconds))

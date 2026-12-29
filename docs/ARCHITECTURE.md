@@ -407,8 +407,12 @@ measure is null rather than zero.
   there, requests with no token, a malformed one, an unknown one and a signed-out one, and checks each is
   refused and changed nothing; another checks that every endpoint outside `/api/admin` only reads.
 - **Failed sign-ins:** after five in a row for one name it is locked for a minute, doubling with each further
-  failure up to 15 minutes (429 with `Retry-After`). Names without accounts are locked the same way. The server
-  must sit behind HTTPS, as passwords and tokens cross the network.
+  failure up to 15 minutes (429 with `Retry-After`). Names without accounts are locked the same way. A name no
+  account could have (the rule for names is public) is refused at once and never remembered, so long made-up names
+  cannot fill memory. A password check costs a fraction of a second of CPU on purpose, so at most two run at once;
+  a sign-in that cannot start one within two seconds is told the server is busy (429, `Retry-After: 1`), not
+  counted as a failure, and polling and the API keep their CPU. The server must sit behind HTTPS, as passwords and
+  tokens cross the network.
 - **Keys** are encrypted in storage with a master key that comes from the server's environment
   (`REARVIEW_MASTER_KEY`, or a git-ignored `.env` file beside the server; `new-master-key` makes one) and is never
   stored with the data, so a copy of the store alone gives away no key. Each key is sealed with AES-256-GCM and a
