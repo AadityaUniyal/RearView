@@ -498,7 +498,10 @@ uses into an empty store, times each snapshot's write, then asks random bus-trac
 minutes) queries of the data just written. All three stores run equally durable: each write is in the store's
 log when it returns but not forced to disk, as RearView runs Sediment (RocksDB's default writes; Postgres with
 `synchronous_commit = off`). Postgres is used only in its own `rearview_bench` schema, at a URL from the
-environment that must not hold a password.
+environment that must not hold a password. `compare` does both steps for several stores in turn, one recording
+for all of them, and prints a single table. The on-demand `Benchmark` workflow runs it on one GitHub runner with
+a Postgres service beside it, so all three stores are measured on the same machine, and puts the table and the
+machine's description in the run's summary.
 
 The same module holds JMH microbenchmarks, so a change to one inner loop can be measured on its own. `HotPaths`
 times the engine's pieces on ping keys: Bloom filter hits and misses, a memtable add and get, a seek inside one

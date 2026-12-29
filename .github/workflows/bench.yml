@@ -1,0 +1,87 @@
+name: Benchmark
+
+# Sediment, RocksDB and Postgres given the very same recorded feed on the very same machine. On demand only: one
+# run takes some minutes and its numbers are for docs/EVALUATION.md, not a pass or fail.
+on:
+  workflow_dispatch:
+    inputs:
+      routes:
+        description: Routes in the simulated city (300 is about 5,500 buses)
+        default: "300"
+      hours:
+        description: Hours of feed to record, polled every 10 s
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Trust auth is safe here: the database lives only for this job and holds only the simulated city.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REARVIEW_BENCH_POSTGRES_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build
+        run: mvn -B -ntp -pl rearview-bench -am install -DskipTests
+
+      - name: The machine
+        run: |
+          {
+            echo "### Machine"
+            echo '```'
+            lscpu | grep -E 'Model name|^CPU\(s\)'
+            free -h | head -2
+            df -h "$RUNNER_TEMP" | tail -1
+            java -version 2>&1 | head -1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Record and compare
+        # bash, not the default, so a failed run fails the step despite the tee.
+        shell: bash
+        env:
+          ROUTES: ${{ github.event.inputs.routes || '300' }}
+          HOURS: ${{ github.event.inputs.hours || '2' }}
+        run: >
+          mvn -B -ntp -q -pl rearview-bench exec:java
+          -Dexec.args="compare --dir $RUNNER_TEMP/bench --routes $ROUTES --hours $HOURS
+          --stores sediment,rocksdb,postgres"
+          | tee "$RUNNER_TEMP/results.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Results"
+            echo
+            grep '^|' "$RUNNER_TEMP/results.txt" || echo "No results."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: ${{ runner.temp }}/results.txt

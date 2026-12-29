@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.BeforeAll;
@@ -150,5 +151,32 @@ class ReplayRunTest {
         assertEquals("max", Bench.speed(0));
         assertEquals("10x", Bench.speed(10));
         assertEquals("2.5x", Bench.speed(2.5));
+    }
+
+    @Test
+    void compareGivesEveryStoreTheSameRecordingAndPrintsOneTable() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8);
+        Path work = dir.resolve("compare");
+        assertEquals(0, Bench.run(new String[] {"compare", "--dir", work.toString(), "--stores", "sediment,rocksdb",
+                "--routes", "2", "--stops", "6", "--hours", "1", "--queries", "20"}, out, err, Map.of()),
+                errors.toString(StandardCharsets.UTF_8));
+        String printed = bytes.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Recorded 360 snapshots of a city of 2 routes"), printed);
+        assertTrue(printed.contains(Bench.TABLE_HEAD), printed);
+        List<String> rows = printed.lines().filter(line -> line.startsWith("| sediment | max | ")
+                || line.startsWith("| rocksdb | max | ")).toList();
+        assertEquals(2, rows.size(), printed);
+        assertTrue(printed.lastIndexOf(rows.get(0)) > printed.indexOf("| Store |"), "rows follow the head");
+
+        // The same work directory again: it now holds the first run.
+        assertEquals(2, Bench.run(new String[] {"compare", "--dir", work.toString(), "--stores", "sediment"}, out,
+                err, Map.of()));
+        assertEquals(2, Bench.run(new String[] {"compare", "--dir", dir.resolve("twice").toString(), "--stores",
+                "sediment,sediment"}, out, err, Map.of()));
+        assertEquals(2, Bench.run(new String[] {"compare", "--dir", dir.resolve("memory").toString(), "--stores",
+                "memory"}, out, err, Map.of()));
     }
 }

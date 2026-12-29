@@ -6,9 +6,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * The benchmarks' command line.
@@ -21,6 +24,9 @@ import java.util.Map;
  *     Replays a recorded feed into an empty store and times its writes and its queries. Speed 0, the default,
  *     is as fast as the store takes it. Sediment and RocksDB need a new --dir; Postgres reads its JDBC URL from
  *     REARVIEW_BENCH_POSTGRES_URL and uses only the rearview_bench schema.
+ * compare  --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] [--queries N]
+ *     Records one workload into DIR/recordings, replays it into each store in turn under DIR, and prints one
+ *     table of them all. DIR must be new or empty.
  * </pre>
  */
 public final class Bench {
@@ -42,6 +48,7 @@ public final class Bench {
             switch (args[0]) {
                 case "workload" -> workload(options, out);
                 case "replay" -> replay(options, out, environment);
+                case "compare" -> compare(options, out, environment);
                 default -> {
                     err.println("unknown command " + args[0] + "\n" + usage());
                     return 2;
@@ -62,11 +69,30 @@ public final class Bench {
                 usage: workload --out DIR [--seed N] [--routes N] [--stops N] [--headway MIN] [--from HOUR] \
                 [--hours H] [--poll-seconds S]
                        replay --recordings DIR --store sediment|rocksdb|postgres [--dir DIR] [--speed X] \
-                [--queries N] [--seed N]""";
+                [--queries N] [--seed N]
+                       compare --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] \
+                [--queries N]""";
     }
 
+    /** The table's head, for the rows {@link #row} prints. */
+    static final String TABLE_HEAD = """
+            | Store | Speed | Pings/s | Kept up | Write p50 / p99 (us) | Track p50 / p99 (us) \
+            | Route p50 / p99 (us) | On disk (MB) |
+            |---|---|---:|---|---:|---:|---:|---:|""";
+
     private static void workload(Map<String, String> options, PrintStream out) throws IOException {
-        Path root = Path.of(required(options, "out"));
+        record(workloadOf(options), Path.of(required(options, "out")), out);
+    }
+
+    private static Workload.Recorded record(Workload workload, Path root, PrintStream out) throws IOException {
+        Workload.Recorded recorded = workload.record(root);
+        out.printf(Locale.ROOT, "Recorded %d snapshots of a city of %d routes and %d buses: %.1f MB in %s%n",
+                recorded.snapshots(), workload.routes(), recorded.vehicles(), recorded.bytes() / 1e6,
+                recorded.feedDirectory());
+        return recorded;
+    }
+
+    private static Workload workloadOf(Map<String, String> options) {
         long seed = number(options, "seed", 1);
         Workload defaults = Workload.city(seed);
         Workload workload = new Workload(seed, (int) number(options, "routes", defaults.routes()),
@@ -75,10 +101,36 @@ public final class Bench {
                 ZoneId.of("Asia/Kolkata"), (int) number(options, "from", defaults.fromHour()),
                 (int) number(options, "hours", defaults.hours()),
                 (int) number(options, "poll-seconds", defaults.pollSeconds()));
-        Workload.Recorded recorded = workload.record(root);
-        out.printf(Locale.ROOT, "Recorded %d snapshots of a city of %d routes and %d buses: %.1f MB in %s%n",
-                recorded.snapshots(), workload.routes(), recorded.vehicles(), recorded.bytes() / 1e6,
-                recorded.feedDirectory());
+        return workload;
+    }
+
+    private static void compare(Map<String, String> options, PrintStream out, Map<String, String> environment)
+            throws IOException {
+        Path dir = Path.of(required(options, "dir"));
+        List<StoreKind> kinds = new ArrayList<>();
+        for (String name : options.getOrDefault("stores", "sediment,rocksdb,postgres").split(",")) {
+            StoreKind kind = StoreKind.parse(name.trim());
+            if (kind == StoreKind.MEMORY || kinds.contains(kind)) {
+                throw new IllegalArgumentException("--stores lists sediment, rocksdb and postgres, each once");
+            }
+            kinds.add(kind);
+        }
+        Workload workload = workloadOf(options);
+        double speed = speedOf(options);
+        int queries = (int) number(options, "queries", 2000);
+        requireEmpty(dir);
+        Workload.Recorded recorded = record(workload, dir.resolve("recordings"), out);
+        List<String> rows = new ArrayList<>();
+        for (StoreKind kind : kinds) {
+            Path storeDir = kind == StoreKind.POSTGRES ? null : dir.resolve(kind.name().toLowerCase(Locale.ROOT));
+            ReplayRun.Result result = ReplayRun.run(kind, kind.open(storeDir, environment), recorded.feedDirectory(),
+                    speed, queries, workload.seed());
+            details(result, out);
+            rows.add(row(result));
+        }
+        out.println();
+        out.println(TABLE_HEAD);
+        rows.forEach(out::println);
     }
 
     private static void replay(Map<String, String> options, PrintStream out, Map<String, String> environment)
@@ -93,6 +145,28 @@ public final class Bench {
         if (kind == StoreKind.MEMORY) {
             throw new IllegalArgumentException("--store is sediment, rocksdb or postgres");
         }
+        double speed = speedOf(options);
+        int queries = (int) number(options, "queries", 2000);
+        Path dir = options.containsKey("dir") ? Path.of(options.get("dir")) : null;
+        ReplayRun.Result result = ReplayRun.run(kind, kind.open(dir, environment), feedDirectory, speed, queries,
+                number(options, "seed", 1));
+        details(result, out);
+        out.println(row(result));
+    }
+
+    private static void requireEmpty(Path dir) throws IOException {
+        if (Files.isDirectory(dir)) {
+            try (Stream<Path> entries = Files.list(dir)) {
+                if (entries.findAny().isPresent()) {
+                    throw new IllegalArgumentException("--dir must be new or empty: " + dir);
+                }
+            }
+        } else if (Files.exists(dir)) {
+            throw new IllegalArgumentException("--dir is a file: " + dir);
+        }
+    }
+
+        private static double speedOf(Map<String, String> options) {
         double speed;
         try {
             speed = Double.parseDouble(options.getOrDefault("speed", "0"));
@@ -102,14 +176,10 @@ public final class Bench {
         if (!(speed >= 0) || Double.isInfinite(speed)) {
             throw new IllegalArgumentException("--speed must be 0 (as fast as possible) or positive");
         }
-        int queries = (int) number(options, "queries", 2000);
-        Path dir = options.containsKey("dir") ? Path.of(options.get("dir")) : null;
-        ReplayRun.Result result = ReplayRun.run(kind, kind.open(dir, environment), feedDirectory, speed, queries,
-                number(options, "seed", 1));
-        print(result, out);
+        return speed;
     }
 
-    static void print(ReplayRun.Result r, PrintStream out) {
+    static void details(ReplayRun.Result r, PrintStream out) {
         String store = r.store().name().toLowerCase(Locale.ROOT);
         String speed = speed(r.speed());
         out.printf(Locale.ROOT, "%s at %s: %d snapshots, %d pings in %.1f s (%.0f pings/s)%s%n", store, speed,
@@ -121,9 +191,12 @@ public final class Bench {
                 + " pings in all)");
         out.println("  on disk: " + (r.diskBytes() < 0 ? "-" : String.format(Locale.ROOT, "%.1f MB",
                 r.diskBytes() / 1e6)));
-        // One line to paste into a table: store, speed, pings/s, kept up, write p50/p99, track p50/p99,
-        // route p50/p99 (µs), MB on disk.
-        out.printf(Locale.ROOT, "| %s | %s | %.0f | %s | %s / %s | %s / %s | %s / %s | %s |%n", store, speed,
+    }
+
+    /** One row of {@link #TABLE_HEAD}'s table. */
+    static String row(ReplayRun.Result r) {
+        return String.format(Locale.ROOT, "| %s | %s | %.0f | %s | %s / %s | %s / %s | %s / %s | %s |",
+                r.store().name().toLowerCase(Locale.ROOT), speed(r.speed()),
                 r.pingsPerSecond(), r.keptUp() ? "yes" : "no", Latencies.micros(r.writes().percentile(0.5)),
                 Latencies.micros(r.writes().percentile(0.99)), Latencies.micros(r.tracks().percentile(0.5)),
                 Latencies.micros(r.tracks().percentile(0.99)), Latencies.micros(r.routes().percentile(0.5)),
