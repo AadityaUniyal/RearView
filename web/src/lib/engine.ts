@@ -20,6 +20,10 @@ export type EngineStats = {
   stallMillis: number;
   tableProbes: number;
   filterSkips: number;
+  blockCacheHits: number;
+  blockCacheMisses: number;
+  blockCacheBytes: number;
+  blockCacheCapacity: number;
 };
 
 /** How often the page asks again while it is in view. */
@@ -73,6 +77,12 @@ export function formatTimes(ratio: number): string {
 /** The share of table lookups a Bloom filter answered without reading the table, or null before any lookup. */
 export function filterRate(stats: EngineStats): number | null {
   return stats.tableProbes > 0 ? stats.filterSkips / stats.tableProbes : null;
+}
+
+/** The share of queries' block reads the block cache answered, or null before any read or with the cache off. */
+export function cacheRate(stats: EngineStats): number | null {
+  const reads = stats.blockCacheHits + stats.blockCacheMisses;
+  return reads > 0 && stats.blockCacheCapacity > 0 ? stats.blockCacheHits / reads : null;
 }
 
 export function formatPercent(rate: number | null): string {

@@ -52,6 +52,7 @@ class EngineControllerTest {
             sediment.put(bytes(String.format("key-%05d", i)), bytes("value ".repeat(10) + i));
         }
         sediment.get(bytes("key-00007"));
+        sediment.get(bytes("key-00007"));
         sediment.get(bytes("absent"));
         engine.use(sediment);
 
@@ -76,6 +77,10 @@ class EngineControllerTest {
         assertTrue(body.get("spaceAmplification").asDouble() >= 1);
         assertTrue(body.get("tableProbes").asLong() > 0, "the lookups looked in tables");
         assertTrue(body.get("filterSkips").asLong() <= body.get("tableProbes").asLong());
+        assertTrue(body.get("blockCacheMisses").asLong() > 0, "the first read of key-00007 went to its file");
+        assertTrue(body.get("blockCacheHits").asLong() > 0, "the second found its block in the cache");
+        assertEquals(Options.defaults().blockCacheBytes(), body.get("blockCacheCapacity").asLong());
+        assertTrue(body.get("blockCacheBytes").asLong() > 0);
         assertTrue(body.get("at").asString().endsWith("Z"));
     }
 

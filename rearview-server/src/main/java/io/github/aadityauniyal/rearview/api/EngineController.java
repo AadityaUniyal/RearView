@@ -23,12 +23,17 @@ public class EngineController {
      * @param stallMillis          time writes were held back so compaction could keep up
      * @param tableProbes          table files a lookup had to consider
      * @param filterSkips          of those, the ones a Bloom filter ruled out without reading them
+     * @param blockCacheHits       data blocks queries needed that the block cache already held
+     * @param blockCacheMisses     data blocks queries needed that had to be read from a table file
+     * @param blockCacheBytes      memory the block cache holds now
+     * @param blockCacheCapacity   the most it may hold; 0 when it is off
      */
     public record EngineView(String at, List<Long> filesPerLevel, List<Long> bytesPerLevel, long tableBytes,
             long userBytesWritten, long logBytesWritten, long flushBytesWritten, long compactionBytesRead,
             long compactionBytesWritten, double writeAmplification, double spaceAmplification, long flushes,
             long compactions, long writesDelayed, long waitsForFlush, long waitsForCompaction, long stallMillis,
-            long tableProbes, long filterSkips) {
+            long tableProbes, long filterSkips, long blockCacheHits, long blockCacheMisses, long blockCacheBytes,
+            long blockCacheCapacity) {
     }
 
     private final Engine engine;
@@ -48,6 +53,7 @@ public class EngineController {
                 s.userBytesWritten(), s.logBytesWritten(), s.flushBytesWritten(), s.compactionBytesRead(),
                 s.compactionBytesWritten(), s.writeAmplification(), s.spaceAmplification(), s.flushes(),
                 s.compactions(), s.writesDelayed(), s.waitsForFlush(), s.waitsForCompaction(), s.stallMillis(),
-                s.tableProbes(), s.filterSkips());
+                s.tableProbes(), s.filterSkips(), s.blockCacheHits(), s.blockCacheMisses(), s.blockCacheBytes(),
+                s.blockCacheCapacity());
     }
 }

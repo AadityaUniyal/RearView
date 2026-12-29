@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changes, filterRate, formatBytes, formatMillis, formatPercent, formatTimes, levelRows, type EngineStats,
+  cacheRate, changes, filterRate, formatBytes, formatMillis, formatPercent, formatTimes, levelRows, type EngineStats,
 } from "./engine";
 
 const stats: EngineStats = {
@@ -8,7 +8,8 @@ const stats: EngineStats = {
   tableBytes: 30_000_000, userBytesWritten: 10_000_000, logBytesWritten: 10_500_000, flushBytesWritten: 9_000_000,
   compactionBytesRead: 20_000_000, compactionBytesWritten: 18_000_000, writeAmplification: 3.75,
   spaceAmplification: 1.25, flushes: 5, compactions: 2, writesDelayed: 0, waitsForFlush: 0, waitsForCompaction: 0,
-  stallMillis: 0, tableProbes: 400, filterSkips: 380,
+  stallMillis: 0, tableProbes: 400, filterSkips: 380, blockCacheHits: 90, blockCacheMisses: 10,
+  blockCacheBytes: 4_000_000, blockCacheCapacity: 8_388_608,
 };
 
 describe("levelRows", () => {
@@ -46,6 +47,14 @@ describe("formats", () => {
     expect(formatMillis(250)).toBe("250 ms");
     expect(formatMillis(4200)).toBe("4.2 s");
     expect(formatMillis(125_000)).toBe("2 min 5 s");
+  });
+});
+
+describe("cacheRate", () => {
+  it("is the share of block reads the cache answered, once there are any and the cache is on", () => {
+    expect(cacheRate(stats)).toBe(0.9);
+    expect(cacheRate({ ...stats, blockCacheHits: 0, blockCacheMisses: 0 })).toBeNull();
+    expect(cacheRate({ ...stats, blockCacheHits: 0, blockCacheCapacity: 0, blockCacheBytes: 0 })).toBeNull();
   });
 });
 

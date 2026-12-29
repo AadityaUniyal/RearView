@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, engineStats } from "../lib/api";
 import {
-  changes, filterRate, formatBytes, formatCount, formatMillis, formatPercent, formatTimes, levelRows, REFRESH_MS,
+  cacheRate, changes, filterRate, formatBytes, formatCount, formatMillis, formatPercent, formatTimes, levelRows, REFRESH_MS,
   type EngineStats,
 } from "../lib/engine";
 
@@ -77,6 +77,7 @@ export default function EngineStatsView() {
   const rows = levelRows(now);
   const since = changes(state.first, now);
   const rate = filterRate(now);
+  const cached = cacheRate(now);
   const at = new Date(now.at).toLocaleTimeString("en-GB", { hourCycle: "h23" });
 
   return (
@@ -139,6 +140,17 @@ export default function EngineStatsView() {
           <Figure term="Files a Bloom filter skipped" value={formatPercent(rate)}>
             Of {formatCount(now.tableProbes)} table files a lookup had to consider, {formatCount(now.filterSkips)} were
             ruled out without reading them.
+          </Figure>
+          <Figure term="Block reads answered from memory" value={formatPercent(cached)}>
+            {now.blockCacheCapacity > 0 ? (
+              <>
+                Of {formatCount(now.blockCacheHits + now.blockCacheMisses)} data blocks lookups and scans needed,{" "}
+                {formatCount(now.blockCacheHits)} were already in the block cache, so no file was read or checked.
+                It holds {formatBytes(now.blockCacheBytes)} of its {formatBytes(now.blockCacheCapacity)}.
+              </>
+            ) : (
+              <>The block cache is off, so every data block is read from its file.</>
+            )}
           </Figure>
           <Figure term="Writes held back" value={formatCount(now.writesDelayed + now.waitsForFlush +
             now.waitsForCompaction)}>

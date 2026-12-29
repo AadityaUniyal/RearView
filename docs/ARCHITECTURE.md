@@ -327,7 +327,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's pings, oldest first, for replay: ISO-8601 times at most 24 hours apart, at most 17,280 points with `truncated` set when there were more |
 | `GET /api/cities/{city}/routes/{id}/replay?from=&to=` | every bus seen on a route, each with its points oldest first, for playback: ISO-8601 times at most 3 hours apart, at most 17,280 points with `truncated` set when there were more |
 | `GET /api/cities/{city}/live?route=` | each bus's latest position from the last five minutes, as context only, optionally for one route |
-| `GET /api/engine/stats` | Sediment's counters since it was opened: files and bytes per level, bytes written by the log, flushes and compactions, write and space amplification, write stalls, and lookups the Bloom filters saved |
+| `GET /api/engine/stats` | Sediment's counters since it was opened: files and bytes per level, bytes written by the log, flushes and compactions, write and space amplification, write stalls, lookups the Bloom filters saved, and block reads the block cache answered |
 | `GET /api/health` | ingest lag per feed, last successful poll, disk use |
 | `POST /api/admin/session` | sign in with `{"name", "password"}`; returns a session token |
 | `GET`, `DELETE /api/admin/session` | the signed-in admin; signing out |
@@ -465,8 +465,9 @@ before each build, because bundlers move MapLibre's module away from the worker 
 - **Under the hood:** `/under-the-hood`, linked from every page's header. It says how a position travels through
   Sediment (log, memtable, level-0 file, compaction) and shows the engine's own counters, asked for again every 5
   seconds while the page is in view: files and bytes per level as a table with a bar on one linear scale, write
-  and space amplification, the share of table files Bloom filters skipped, writes held back, and flushes and
-  compactions since the page was opened. A server that keeps its data in memory says so instead.
+  and space amplification, the share of table files Bloom filters skipped, the share of block reads the block
+  cache answered, writes held back, and flushes and compactions since the page was opened. A server that keeps
+  its data in memory says so instead.
 - **Credit:** every city's pages (the city, its routes and their replays) end with the publisher's credit and
   the licence note the admin entered for its feed, then say that RearView is independent and unofficial, not run
   by or for that publisher or any transport authority. The home page says the same before any city is chosen.
