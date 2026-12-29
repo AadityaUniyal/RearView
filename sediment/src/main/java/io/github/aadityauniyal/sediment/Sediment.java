@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.sediment;
 
+import io.github.aadityauniyal.sediment.internal.BlockCache;
 import io.github.aadityauniyal.sediment.internal.Compaction;
 import io.github.aadityauniyal.sediment.internal.CompactionPicker;
 import io.github.aadityauniyal.sediment.internal.Compactor;
@@ -95,6 +96,7 @@ public final class Sediment implements Closeable {
     private final AtomicLong compactions = new AtomicLong();
     private final AtomicLong tableProbes = new AtomicLong();
     private final AtomicLong filterSkips = new AtomicLong();
+    private final BlockCache blockCache;
     /** Write stalls so far, under the write lock: delayed writes, waits for a flush, for compaction, time spent. */
     private long writesDelayed;
     private long waitsForFlush;
@@ -106,7 +108,8 @@ public final class Sediment implements Closeable {
     private Sediment(Storage storage, Options options) {
         this.storage = storage;
         this.options = options;
-        this.tables = new TableCache(storage);
+        this.blockCache = new BlockCache(options.blockCacheBytes());
+        this.tables = new TableCache(storage, blockCache);
         this.background = options.backgroundWork()
                 ? Executors.newSingleThreadExecutor(task -> {
                     Thread thread = new Thread(task, "sediment-background");
@@ -777,7 +780,8 @@ public final class Sediment implements Closeable {
             return new EngineStats(files, bytes, userBytesWritten, logBytesWritten, flushBytesWritten.get(),
                     compactionBytesRead.get(), compactionBytesWritten.get(), flushes.get(), compactions.get(),
                     writesDelayed, waitsForFlush, waitsForCompaction, stallNanos / 1_000_000, tableProbes.get(),
-                    filterSkips.get());
+                    filterSkips.get(), blockCache.hits(), blockCache.misses(), blockCache.usedBytes(),
+                    blockCache.capacity());
         }
     }
 

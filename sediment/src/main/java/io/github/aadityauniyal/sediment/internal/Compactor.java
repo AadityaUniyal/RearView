@@ -82,7 +82,7 @@ public final class Compactor {
         CompactionFilter filter = options.compactionFilter();
         List<KvIterator> sources = new ArrayList<>();
         for (FileMeta file : compaction.allInputs()) {
-            sources.add(tables.get(file.number()).iterator());
+            sources.add(tables.get(file.number()).iterator(false));
         }
         KvIterator input = new MergingIterator(sources);
         List<FileMeta> outputs = new ArrayList<>();

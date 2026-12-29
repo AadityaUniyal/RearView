@@ -12,6 +12,7 @@ public final class Options {
     private int blockSize = 4096;
     private int restartInterval = 16;
     private int bloomBitsPerKey = 10;
+    private long blockCacheBytes = 8L << 20;
     private boolean backgroundWork = true;
     private int levelZeroCompactionTrigger = 4;
     private int levelZeroSlowdownTrigger = 8;
@@ -35,6 +36,7 @@ public final class Options {
         copy.blockSize = blockSize;
         copy.restartInterval = restartInterval;
         copy.bloomBitsPerKey = bloomBitsPerKey;
+        copy.blockCacheBytes = blockCacheBytes;
         copy.backgroundWork = backgroundWork;
         copy.levelZeroCompactionTrigger = levelZeroCompactionTrigger;
         copy.levelZeroSlowdownTrigger = levelZeroSlowdownTrigger;
@@ -51,8 +53,9 @@ public final class Options {
 
     /**
      * Every write synced before it returns; 4 MiB memtables; flushes and compactions on a background thread;
-     * 4 KiB blocks with a restart point every 16 keys; Bloom filters at 10 bits per key; level 0 compacted at 4
-     * files; level 1 holding 10 MiB and each deeper level 10 times more; table files of about 2 MiB.
+     * 4 KiB blocks with a restart point every 16 keys; Bloom filters at 10 bits per key; an 8 MiB block cache;
+     * level 0 compacted at 4 files; level 1 holding 10 MiB and each deeper level 10 times more; table files of
+     * about 2 MiB.
      */
     public static Options defaults() {
         return new Options();
@@ -85,6 +88,19 @@ public final class Options {
         requirePositive(bits, "bloom filter bits per key");
         Options copy = copy();
         copy.bloomBitsPerKey = bits;
+        return copy;
+    }
+
+    /**
+     * Memory for data blocks already read, so reading them again needs no file read and no checksum. Counts each
+     * block's contents and a small overhead per block. 0 turns the cache off.
+     */
+    public Options withBlockCacheBytes(long bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("block cache size must not be negative");
+        }
+        Options copy = copy();
+        copy.blockCacheBytes = bytes;
         return copy;
     }
 
@@ -200,6 +216,10 @@ public final class Options {
 
     public int bloomBitsPerKey() {
         return bloomBitsPerKey;
+    }
+
+    public long blockCacheBytes() {
+        return blockCacheBytes;
     }
 
     public boolean backgroundWork() {

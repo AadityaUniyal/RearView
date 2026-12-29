@@ -22,6 +22,7 @@ import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Measurement;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -33,7 +34,8 @@ import org.openjdk.jmh.annotations.Warmup;
  * hour of {@value #BUSES} buses polled every 10 s, written the way ingest writes them: one batch per poll.
  *
  * <p>Writes keep adding later polls to the same database, so they pay for flushes and compaction as they would in
- * use. Reads ask for keys and hours the setup wrote, so most have to be found in table files, not in memory.
+ * use. Reads ask for keys and hours the setup wrote, so most have to be found in table files, not in memory. Each
+ * runs with no block cache, Sediment's default and a cache that holds most of the data.
  */
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -49,6 +51,10 @@ public class EngineOps {
     /** Buses in one write: a feed's snapshot of a small city. */
     static final int SNAPSHOT = 100;
 
+    /** Sediment's block cache in MiB; 0 turns it off. */
+    @Param({"0", "8", "32"})
+    int blockCacheMB = 8;
+
     Path directory;
     Sediment db;
     SedimentPingStore store;
@@ -60,7 +66,8 @@ public class EngineOps {
     @Setup(Level.Trial)
     public void setUp() throws IOException {
         directory = Files.createTempDirectory("sediment-jmh");
-        db = Sediment.open(directory, Options.defaults().withSyncMode(SyncMode.NONE));
+        db = Sediment.open(directory, Options.defaults().withSyncMode(SyncMode.NONE)
+                .withBlockCacheBytes((long) blockCacheMB << 20));
         store = new SedimentPingStore(db);
         List<Ping> poll = new ArrayList<>(BUSES);
         for (int n = 0; n < POLLS; n++) {

@@ -25,8 +25,10 @@ import java.util.stream.Stream;
  *     is as fast as the store takes it. Sediment and RocksDB need a new --dir; Postgres reads its JDBC URL from
  *     REARVIEW_BENCH_POSTGRES_URL and uses only the rearview_bench schema.
  * compare  --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] [--queries N]
+ *          [--block-cache-mb N]
  *     Records one workload into DIR/recordings, replays it into each store in turn under DIR, and prints one
- *     table of them all. DIR must be new or empty.
+ *     table of them all. DIR must be new or empty. --block-cache-mb sets Sediment's block cache, for replay too;
+ *     without it Sediment runs with its default.
  * recovery --dir DIR [--snapshots N] [--trials N]
  *     Kills a writing process after N polls of 1,000 buses and times reopening its store, for Sediment as RearView
  *     runs it, Sediment with a 64 MB memtable, and RocksDB, each --trials times. DIR must be new or empty.
@@ -75,7 +77,7 @@ public final class Bench {
                        replay --recordings DIR --store sediment|rocksdb|postgres [--dir DIR] [--speed X] \
                 [--queries N] [--seed N]
                        compare --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] \
-                [--queries N]
+                [--queries N] [--block-cache-mb N]
                        recovery --dir DIR [--snapshots N] [--trials N]""";
     }
 
@@ -128,10 +130,10 @@ public final class Bench {
         List<String> rows = new ArrayList<>();
         for (StoreKind kind : kinds) {
             Path storeDir = kind == StoreKind.POSTGRES ? null : dir.resolve(kind.name().toLowerCase(Locale.ROOT));
-            ReplayRun.Result result = ReplayRun.run(kind, kind.open(storeDir, environment), recorded.feedDirectory(),
-                    speed, queries, workload.seed());
+            ReplayRun.Result result = ReplayRun.run(kind, kind.open(storeDir, environment, blockCacheBytes(options)),
+                    recorded.feedDirectory(), speed, queries, workload.seed());
             details(result, out);
-            rows.add(row(result));
+            rows.add(row(result, label(kind, options)));
         }
         out.println();
         out.println(TABLE_HEAD);
@@ -153,10 +155,10 @@ public final class Bench {
         double speed = speedOf(options);
         int queries = (int) number(options, "queries", 2000);
         Path dir = options.containsKey("dir") ? Path.of(options.get("dir")) : null;
-        ReplayRun.Result result = ReplayRun.run(kind, kind.open(dir, environment), feedDirectory, speed, queries,
-                number(options, "seed", 1));
+        ReplayRun.Result result = ReplayRun.run(kind, kind.open(dir, environment, blockCacheBytes(options)),
+                feedDirectory, speed, queries, number(options, "seed", 1));
         details(result, out);
-        out.println(row(result));
+        out.println(row(result, label(kind, options)));
     }
 
     /** The recovery table's head, for {@link #recovery}. */
@@ -252,10 +254,22 @@ public final class Bench {
         }
     }
 
+    /** Sediment's block cache in bytes from --block-cache-mb, or -1 for its default. */
+    private static long blockCacheBytes(Map<String, String> options) {
+        return options.containsKey("block-cache-mb") ? number(options, "block-cache-mb", 0) << 20 : -1;
+    }
+
+    /** The store's name for a table row, with Sediment's block cache when it was set. */
+    static String label(StoreKind kind, Map<String, String> options) {
+        String name = kind.name().toLowerCase(Locale.ROOT);
+        return kind == StoreKind.SEDIMENT && options.containsKey("block-cache-mb")
+                ? name + ", " + number(options, "block-cache-mb", 0) + " MB block cache" : name;
+    }
+
     /** One row of {@link #TABLE_HEAD}'s table. */
-    static String row(ReplayRun.Result r) {
+    static String row(ReplayRun.Result r, String label) {
         return String.format(Locale.ROOT, "| %s | %s | %.0f | %s | %s / %s | %s / %s | %s / %s | %s |",
-                r.store().name().toLowerCase(Locale.ROOT), speed(r.speed()),
+                label, speed(r.speed()),
                 r.pingsPerSecond(), r.keptUp() ? "yes" : "no", Latencies.micros(r.writes().percentile(0.5)),
                 Latencies.micros(r.writes().percentile(0.99)), Latencies.micros(r.tracks().percentile(0.5)),
                 Latencies.micros(r.tracks().percentile(0.99)), Latencies.micros(r.routes().percentile(0.5)),

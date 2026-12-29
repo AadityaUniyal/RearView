@@ -58,11 +58,21 @@ public enum StoreKind {
      * the {@value #POSTGRES_SCHEMA} schema of the database {@value #POSTGRES_URL} names, for Postgres.
      */
     public Opened open(Path directory, Map<String, String> environment) throws IOException {
+        return open(directory, environment, -1);
+    }
+
+    /**
+     * As {@link #open(Path, Map)}, with Sediment's block cache set to {@code sedimentBlockCacheBytes}, or left at
+     * its default when that is negative. The other stores ignore it.
+     */
+    public Opened open(Path directory, Map<String, String> environment, long sedimentBlockCacheBytes)
+            throws IOException {
         switch (this) {
             case SEDIMENT -> {
                 emptyDirectory(directory);
-                SedimentPingStore store = SedimentPingStore.open(directory,
-                        Options.defaults().withSyncMode(SyncMode.NONE));
+                Options options = Options.defaults().withSyncMode(SyncMode.NONE);
+                SedimentPingStore store = SedimentPingStore.open(directory, sedimentBlockCacheBytes < 0 ? options
+                        : options.withBlockCacheBytes(sedimentBlockCacheBytes));
                 return opened(store, () -> Workload.size(directory));
             }
             case ROCKSDB -> {

@@ -71,6 +71,24 @@ jobs:
           --stores sediment,rocksdb,postgres"
           | tee "$RUNNER_TEMP/results.txt"
 
+      - name: Sediment without its block cache
+        shell: bash
+        env:
+          ROUTES: ${{ github.event.inputs.routes || '300' }}
+          HOURS: ${{ github.event.inputs.hours || '2' }}
+        run: >
+          mvn -B -ntp -q -pl rearview-bench exec:java
+          -Dexec.args="compare --dir $RUNNER_TEMP/bench-no-cache --routes $ROUTES --hours $HOURS
+          --stores sediment --block-cache-mb 0"
+          | tee "$RUNNER_TEMP/results-no-cache.txt"
+
+      - name: Reads with and without the block cache
+        shell: bash
+        run: >
+          mvn -B -ntp -q -pl rearview-bench exec:exec@jmh
+          -Djmh.args="EngineOps.get|EngineOps.vehicleTrack|EngineOps.routeWindow -f 1"
+          | tee "$RUNNER_TEMP/jmh-reads.txt"
+
       - name: Crash recovery
         shell: bash
         run: >
@@ -85,6 +103,13 @@ jobs:
             echo "### Results"
             echo
             grep '^|' "$RUNNER_TEMP/results.txt" || echo "No results."
+            grep '^| sediment, ' "$RUNNER_TEMP/results-no-cache.txt" || true
+            echo
+            echo "### Reads, by block cache size in MiB (JMH)"
+            echo
+            echo '```'
+            grep -E '^(Benchmark|EngineOps)' "$RUNNER_TEMP/jmh-reads.txt" || echo "No results."
+            echo '```'
             echo
             echo "### Crash recovery"
             echo
@@ -98,4 +123,6 @@ jobs:
           name: bench-results
           path: |
             ${{ runner.temp }}/results.txt
+            ${{ runner.temp }}/results-no-cache.txt
+            ${{ runner.temp }}/jmh-reads.txt
             ${{ runner.temp }}/recovery.txt

@@ -57,6 +57,35 @@ class StatsTest {
     }
 
     @Test
+    void theBlockCacheAnswersRepeatedReadsAndCanBeTurnedOff() throws IOException {
+        for (long cacheBytes : new long[] {Options.defaults().blockCacheBytes(), 0}) {
+            Options options = CompactionTest.compactOften(false).withBlockCacheBytes(cacheBytes);
+            try (Sediment db = Sediment.open(new SimStorage(1), options)) {
+                for (int i = 0; i < 2_000; i++) {
+                    db.put(b(String.format("key%04d", i)), b("value-" + i));
+                }
+                assertTrue(db.stats().tableBytes() > 0, "the keys are in tables, not only the memtable");
+                for (int round = 0; round < 3; round++) {
+                    for (int i = 0; i < 200; i++) {
+                        assertEquals("value-" + i, new String(db.get(b(String.format("key%04d", i))),
+                                StandardCharsets.UTF_8));
+                    }
+                }
+                EngineStats stats = db.stats();
+                assertEquals(cacheBytes, stats.blockCacheCapacity());
+                assertTrue(stats.blockCacheMisses() > 0, stats.toString());
+                if (cacheBytes > 0) {
+                    assertTrue(stats.blockCacheHitRatio() > 0.6, "the second and third rounds hit: " + stats);
+                    assertTrue(stats.blockCacheBytes() > 0 && stats.blockCacheBytes() <= cacheBytes, stats.toString());
+                } else {
+                    assertEquals(0, stats.blockCacheHits(), stats.toString());
+                    assertEquals(0, stats.blockCacheBytes());
+                }
+            }
+        }
+    }
+
+    @Test
     void theFilterSkipsMostTablesThatLackAKey() throws IOException {
         try (Sediment db = Sediment.open(new SimStorage(2), CompactionTest.compactOften(false))) {
             for (int i = 0; i < 2000; i += 2) {

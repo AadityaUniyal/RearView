@@ -30,11 +30,16 @@ public final class EngineStats {
     private final long stallMillis;
     private final long tableProbes;
     private final long filterSkips;
+    private final long blockCacheHits;
+    private final long blockCacheMisses;
+    private final long blockCacheBytes;
+    private final long blockCacheCapacity;
 
     EngineStats(List<Long> filesPerLevel, List<Long> bytesPerLevel, long userBytesWritten, long logBytesWritten,
             long flushBytesWritten, long compactionBytesRead, long compactionBytesWritten, long flushes,
             long compactions, long writesDelayed, long waitsForFlush, long waitsForCompaction, long stallMillis,
-            long tableProbes, long filterSkips) {
+            long tableProbes, long filterSkips, long blockCacheHits, long blockCacheMisses, long blockCacheBytes,
+            long blockCacheCapacity) {
         this.filesPerLevel = List.copyOf(filesPerLevel);
         this.bytesPerLevel = List.copyOf(bytesPerLevel);
         this.userBytesWritten = userBytesWritten;
@@ -50,6 +55,10 @@ public final class EngineStats {
         this.stallMillis = stallMillis;
         this.tableProbes = tableProbes;
         this.filterSkips = filterSkips;
+        this.blockCacheHits = blockCacheHits;
+        this.blockCacheMisses = blockCacheMisses;
+        this.blockCacheBytes = blockCacheBytes;
+        this.blockCacheCapacity = blockCacheCapacity;
     }
 
     /** Number of table files in each level, level 0 first. */
@@ -127,6 +136,32 @@ public final class EngineStats {
         return filterSkips;
     }
 
+    /** Data blocks queries needed that the block cache already held. Compaction's reads are not counted. */
+    public long blockCacheHits() {
+        return blockCacheHits;
+    }
+
+    /** Data blocks queries needed that had to be read from a table file. */
+    public long blockCacheMisses() {
+        return blockCacheMisses;
+    }
+
+    /** Memory the block cache holds now, counted as its limit counts it. */
+    public long blockCacheBytes() {
+        return blockCacheBytes;
+    }
+
+    /** The block cache's limit; 0 when it is off. */
+    public long blockCacheCapacity() {
+        return blockCacheCapacity;
+    }
+
+    /** Share of queries' block reads the cache answered; {@code 0} before any. */
+    public double blockCacheHitRatio() {
+        long reads = blockCacheHits + blockCacheMisses;
+        return reads == 0 ? 0 : (double) blockCacheHits / reads;
+    }
+
     /** Bytes written to disk per byte of user data; {@code 0} before any write. */
     public double writeAmplification() {
         if (userBytesWritten == 0) {
@@ -149,8 +184,10 @@ public final class EngineStats {
     public String toString() {
         return String.format("files per level %s, %d table bytes, write amplification %.2f, space amplification "
                 + "%.2f, %d flushes, %d compactions, %d writes delayed, %d waits for flush, %d for compaction, "
-                + "%d ms stalled, %d of %d table probes skipped by the filter",
+                + "%d ms stalled, %d of %d table probes skipped by the filter, block cache %d hits and %d misses "
+                + "(%.1f%%), %d of %d bytes",
                 filesPerLevel, tableBytes(), writeAmplification(), spaceAmplification(), flushes, compactions,
-                writesDelayed, waitsForFlush, waitsForCompaction, stallMillis, filterSkips, tableProbes);
+                writesDelayed, waitsForFlush, waitsForCompaction, stallMillis, filterSkips, tableProbes,
+                blockCacheHits, blockCacheMisses, 100 * blockCacheHitRatio(), blockCacheBytes, blockCacheCapacity);
     }
 }

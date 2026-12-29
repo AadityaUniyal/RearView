@@ -27,7 +27,7 @@ class CompactorTest {
         storage = new SimStorage(1);
         versions = VersionSet.empty(storage);
         versions.writeSnapshot();
-        tables = new TableCache(storage);
+        tables = new TableCache(storage, new BlockCache(0));
         compactor = new Compactor(storage, versions, tables, Options.defaults());
     }
 

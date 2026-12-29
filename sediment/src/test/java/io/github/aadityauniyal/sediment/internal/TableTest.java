@@ -98,6 +98,91 @@ class TableTest {
         assertThrows(CorruptionException.class, () -> Table.open(fileWith(truncated)));
     }
 
+    @Test
+    void aBlockReadTwiceIsReadFromTheFileOnce() throws IOException {
+        TreeMap<InternalKey, byte[]> entries = TableBuilderTest.randomEntries(new Random(21), 1_000);
+        BlockCache cache = new BlockCache(1 << 20);
+        try (Table table = Table.open(write(entries, 256), 5, cache)) {
+            InternalKey first = entries.firstKey();
+            assertEquals(Lookup.State.FOUND, table.get(first.userKey(), first.sequence()).state());
+            assertEquals(0, cache.hits());
+            assertEquals(1, cache.misses());
+            assertTrue(cache.usedBytes() > 0);
+
+            // Same block again, and every entry still found correctly with the cache warm.
+            assertEquals(Lookup.State.FOUND, table.get(first.userKey(), first.sequence()).state());
+            assertEquals(1, cache.hits());
+            for (InternalKey key : entries.keySet()) {
+                assertLookup(entries, table, key.userKey(), entries.size());
+            }
+            long misses = cache.misses();
+            for (InternalKey key : entries.keySet()) {
+                assertLookup(entries, table, key.userKey(), entries.size());
+            }
+            assertEquals(misses, cache.misses(), "the second pass found every block in the cache");
+        }
+    }
+
+    @Test
+    void aCompactionPassUsesTheCacheButDoesNotFillIt() throws IOException {
+        TreeMap<InternalKey, byte[]> entries = TableBuilderTest.randomEntries(new Random(22), 1_000);
+        BlockCache cache = new BlockCache(1 << 20);
+        try (Table table = Table.open(write(entries, 256), 5, cache)) {
+            assertEquals(entries.size(), countAll(table.iterator(false)));
+            assertEquals(0, cache.usedBytes(), "nothing kept");
+            assertEquals(0, cache.hits() + cache.misses(), "and compaction's reads are not counted");
+
+            assertEquals(entries.size(), countAll(table.iterator()));
+            long used = cache.usedBytes();
+            assertTrue(used > 0, "a query's scan keeps its blocks");
+            assertEquals(entries.size(), countAll(table.iterator(false)));
+            assertEquals(used, cache.usedBytes());
+        }
+    }
+
+    @Test
+    void aDamagedBlockFailsItsChecksumAndIsNeverCached() throws IOException {
+        TreeMap<InternalKey, byte[]> entries = TableBuilderTest.randomEntries(new Random(23), 200);
+        byte[] bytes = readAll(write(entries, 4096));
+        bytes[10] ^= 1; // inside the first data block
+        BlockCache cache = new BlockCache(1 << 20);
+        try (Table table = Table.open(fileWith(bytes), 5, cache)) {
+            InternalKey first = entries.firstKey();
+            for (int i = 0; i < 2; i++) {
+                assertThrows(CorruptionException.class, () -> table.get(first.userKey(), first.sequence()));
+            }
+            assertEquals(0, cache.usedBytes());
+        }
+    }
+
+    @Test
+    void forgettingADeletedTableFreesItsCachedBlocks() throws IOException {
+        TreeMap<InternalKey, byte[]> entries = TableBuilderTest.randomEntries(new Random(24), 500);
+        SimStorage storage = new SimStorage(1);
+        try (WritableFile file = storage.create(FileNames.table(9))) {
+            TableBuilder builder = new TableBuilder(file, 256, 16, 10);
+            for (Map.Entry<InternalKey, byte[]> e : entries.entrySet()) {
+                builder.add(e.getKey().encode(), e.getValue());
+            }
+            builder.finish();
+        }
+        BlockCache cache = new BlockCache(1 << 20);
+        try (TableCache tables = new TableCache(storage, cache)) {
+            assertEquals(entries.size(), countAll(tables.get(9).iterator()));
+            assertTrue(cache.usedBytes() > 0);
+            tables.evict(9);
+            assertEquals(0, cache.usedBytes());
+        }
+    }
+
+    private static int countAll(KvIterator it) throws IOException {
+        int count = 0;
+        for (it.seekToFirst(); it.valid(); it.next()) {
+            count++;
+        }
+        return count;
+    }
+
     private static void assertLookup(TreeMap<InternalKey, byte[]> entries, Table table, byte[] userKey,
             long snapshot) throws IOException {
         Lookup actual = table.get(userKey, snapshot);

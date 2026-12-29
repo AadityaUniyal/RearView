@@ -96,6 +96,17 @@ crash tests check exactly this sentence.
 per deeper level, found by binary search on key ranges. A Bloom filter is checked before any data block is read.
 The first entry found wins. A tombstone means "absent".
 
+Data blocks come through a block cache shared by every table: blocks already read, checked against their CRC32C
+and parsed, keyed by table file number and offset, up to 8 MiB by default (`Options.withBlockCacheBytes`, 0 to
+turn it off). A block found there costs neither a file read nor a checksum. The cache is split into 16 shards,
+each a least-recently-used list under its own lock, so concurrent readers rarely wait for each other. File numbers
+are never reused while the database is open, so a cached block cannot stand for other bytes; a deleted table's
+blocks are dropped at once. Compaction reads through the cache but never adds to it: one pass over a whole table
+would otherwise push out the blocks queries keep coming back to. The index block and Bloom filter of every open
+table are held by the table itself, outside this limit. Phase 9 found the missing cache was the likely reason
+RocksDB read faster; the `Benchmark` workflow now also replays Sediment with the cache off, so each run shows what
+it changes.
+
 `scan(from, to)` returns a cursor over `[from, to)`. It merges iterators from every source, keeps only the
 newest version of each key visible to the read's sequence, and skips tombstones. The merge finds the smallest
 key with a linear pass over its sources: there are only a few (two memtables, the level-0 files, one per deeper
@@ -213,6 +224,8 @@ This makes crash recovery testable in milliseconds instead of by killing process
   deepest level holds about the live data, so this is an estimate that needs no full scan.
 - Files and bytes per level, flushes and compactions run, writes delayed, waits for a flush or a compaction,
   time spent stalled, and how many table probes the Bloom filters answered without reading a block.
+- Block cache: block reads by queries it answered and those that went to a file, and the memory it holds against
+  its limit. Compaction's reads are not counted.
 
 These feed the "Under the hood" page, so a visitor can watch the engine work.
 

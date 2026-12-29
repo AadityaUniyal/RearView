@@ -185,4 +185,21 @@ class ReplayRunTest {
         assertEquals(2, Bench.run(new String[] {"compare", "--dir", dir.resolve("memory").toString(), "--stores",
                 "memory"}, out, err, Map.of()));
     }
+
+    @Test
+    void sedimentsBlockCacheCanBeSetForARun() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8);
+        assertEquals(0, Bench.run(new String[] {"compare", "--dir", dir.resolve("cache").toString(), "--stores",
+                "sediment,rocksdb", "--routes", "2", "--stops", "6", "--hours", "1", "--queries", "20",
+                "--block-cache-mb", "0"}, out, err, Map.of()), errors.toString(StandardCharsets.UTF_8));
+        String printed = bytes.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.lines().anyMatch(line -> line.startsWith("| sediment, 0 MB block cache | max | ")),
+                printed);
+        assertTrue(printed.lines().anyMatch(line -> line.startsWith("| rocksdb | max | ")), printed);
+        assertTrue(printed.contains("block cache 0 hits"), printed);
+        assertTrue(printed.contains("of 0 bytes"), "the cache was off: " + printed);
+    }
 }

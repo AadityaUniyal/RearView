@@ -31,6 +31,11 @@ public final class Block {
         return new BlockIterator();
     }
 
+    /** Bytes of the block's contents. */
+    public int size() {
+        return data.length;
+    }
+
     private int restartPoint(int index) throws CorruptionException {
         int offset = new ByteReader(data, restartsOffset + 4 * index, 4).readFixed32();
         if (offset < 0 || offset > restartsOffset) {
