@@ -77,6 +77,9 @@ class ReplayRunTest {
             assertEquals(memory.routePings(), other.routePings(), other.store().name());
             assertTrue(other.diskBytes() > 0, other.store().name());
         }
+        assertTrue(sediment.engine().contains("write amplification"), sediment.engine());
+        assertEquals("", rocks.engine());
+        assertEquals("", memory.engine());
     }
 
     @Test

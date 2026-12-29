@@ -1,7 +1,8 @@
 # Evaluation
 
 What RearView's numbers are worth, measured. Each section says what was measured, on what, and how to repeat
-it. Storage benchmarks (Sediment against RocksDB and Postgres) are added in Phase 9.
+it: first how accurate the arrivals and waits are, then how Sediment stores the pings compared with RocksDB and
+Postgres.
 
 ## Arrival detection and wait figures, on simulated feeds
 
@@ -127,3 +128,155 @@ What is left, to be measured with the same check:
 
 A feed's health report shows the share of its pings that name a trip (Phase 1). Where that share is low, the
 waits rest on the trip matcher, and on a real feed its recall is not yet measured.
+
+## Storage: Sediment against RocksDB and Postgres
+
+**What this is and is not.** One recorded feed of a simulated city, replayed into each store through the same
+ingest code RearView runs. Every store was measured once per machine, except crash recovery, which was run three
+times; run-to-run spread was not measured, so differences of a few percent mean nothing. Compare stores on the
+same machine only: the two machines below differ by more than the stores do.
+
+**The workload.** 300 routes and 5,528 buses from 07:00 to 09:00 on a Monday, polled every 10 s: 720 snapshots,
+2,600,474 pings, 94.3 MB of recordings. That is 361 pings a second at the feed's own pace. Each store starts
+empty, writes one batch per snapshot, then answers 2,000 random one-hour bus tracks and 2,000 random 15-minute
+route windows (seed 1). Each store returned the same pings for the same queries: 473,756 for the tracks and
+1,857,933 for the routes. Every store is equally durable: a write is in the store's log when it returns but not
+forced to disk. This is how RearView runs Sediment (`SyncMode.NONE`), RocksDB's default for writes, and
+Postgres with `synchronous_commit = off`. RocksDB is otherwise as it comes: its default 64 MB write buffer and
+LZ4 block compression, both checked on rocksdbjni 11.14.0. Postgres keeps one row per ping, keyed by feed,
+vehicle and time, with an index on route and time.
+
+```bash
+mvn -q -pl rearview-bench exec:java -Dexec.args="compare --dir /tmp/bench"                # all three stores
+mvn -q -pl rearview-bench exec:java -Dexec.args="compare --dir /tmp/bench100 --stores sediment,rocksdb --speed 100"
+mvn -q -pl rearview-bench exec:java -Dexec.args="recovery --dir /tmp/recovery"
+mvn -q -pl rearview-bench compile exec:exec@jmh -Djmh.args="HotPaths"                  # or EngineOps
+```
+
+Postgres reads its JDBC URL from `REARVIEW_BENCH_POSTGRES_URL` and must not be given a password in it. The
+`Benchmark` workflow runs the first and third commands on a GitHub runner with a Postgres service beside it.
+
+**The machines.**
+
+| Machine | CPU | Memory | Disk | System | Java |
+| --- | --- | --- | --- | --- | --- |
+| GitHub runner (`ubuntu-latest`) | AMD EPYC 9V45, 4 vCPUs | 15 GiB | 145 GB root volume | Ubuntu; Postgres 18 in a container on the same runner | Temurin 17.0.21.1 |
+| Laptop | Intel Core i7-13620H, 10 cores, 16 threads | 16 GB | KIOXIA KBG50ZNV1T02 NVMe SSD | Windows 11 | 17.0.20 |
+
+Postgres is not installed on the laptop, so the three-way comparison is the runner's
+([run 52459939705](https://github.com/AadityaUniyal/RearView/actions/runs/52459939705)).
+
+### Results
+
+Latencies are in microseconds: a write is one snapshot of about 3,600 pings, each stored under its bus key and
+its route key.
+
+**All three stores, as fast as each takes it, on the GitHub runner:**
+
+| Store | Pings/s | Write p50 / p99 | Bus track p50 / p99 | Route window p50 / p99 | On disk |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sediment | 192,971 | 6,062 / 149,086 | 300 / 882 | 4,318 / 8,364 | 189.4 MB |
+| RocksDB | 327,020 | 7,542 / 11,345 | 80 / 164 | 2,387 / 3,182 | 84.5 MB |
+| Postgres | 80,321 | 39,689 / 97,365 | 859 / 19,769 | 2,853 / 32,654 | 546.8 MB |
+
+**Sediment and RocksDB on the laptop, as fast as each takes it, and paced at 100 times the feed's speed:**
+
+| Store | Speed | Pings/s | Write p50 / p99 | Bus track p50 / p99 | Route window p50 / p99 | On disk |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Sediment | fastest | 73,009 | 15,427 / 391,118 | 1,077 / 4,750 | 14,434 / 49,204 | 189.4 MB |
+| RocksDB | fastest | 115,971 | 21,890 / 34,546 | 265 / 1,248 | 6,534 / 12,581 | 81.0 MB |
+| Sediment | 100× | 36,137 | 18,783 / 55,071 | 1,109 / 2,904 | 15,246 / 28,306 | 189.5 MB |
+| RocksDB | 100× | 36,140 | 26,847 / 49,906 | 256 / 1,555 | 6,414 / 18,349 | 81.0 MB |
+
+Both kept up at 100×. The 1× and 10× runs were not made. A store that keeps up at 100×, and at full speed writes
+200 times faster than the feed, keeps up at 1×; the paced runs would take 2 hours (1×) and 12 minutes (10×) a
+store.
+
+Sediment's own counters after the laptop runs:
+
+| Speed | Write amplification | Flushes / compactions | Writes that waited for a flush | Time writes were held back |
+| --- | ---: | ---: | ---: | ---: |
+| fastest | 6.89 | 118 / 139 | 72 | 9.6 s of 35.6 s |
+| 100× | 8.06 | 118 / 145 | 0 | 0 |
+
+Write amplification is bytes written to disk (log, flushes and compactions) per byte handed to the engine. The
+bench does not read RocksDB's equivalent, so the two are not compared here.
+
+**Crash recovery.** A child process writes 300 polls of 1,000 buses (300,000 pings) and is killed with no close
+or sync; the store is then opened again and every bus's track read back. Three kills per row:
+
+| Store | Memtable | Log to replay | Reopen, median / slowest (runner) | Reopen, median / slowest (laptop) | Pings lost |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sediment | 4 MB, as RearView runs it | at most 2.3 MB | 31 / 47 ms | 209 / 347 ms | 0 |
+| Sediment | 64 MB | 26.1 MB | 526 / 552 ms | 1,169 / 1,231 ms | 0 |
+| RocksDB | 64 MB, its default | 26.1 MB | 532 / 626 ms | 1,241 / 1,503 ms | 0 |
+
+This is a killed process, not a power cut. Data a store has handed to the operating system survives a killed
+process, so these runs test that the log replays correctly and how long that takes. They do not test what an
+unsynced log loses when the machine itself goes down; with `SyncMode.NONE` that can be the last writes since the
+last sync, always as a prefix of the writes in order.
+
+**The engine's pieces (JMH, laptop).** Two forks, each with 3 warm-up and 5 measured iterations (2 s each for
+the pieces, 5 s for whole operations); ± is JMH's 99.9% interval. Keys come from a shuffled list of 50,000 pings, so caches see a realistic spread of keys rather than
+one key again and again.
+
+| Operation | Time |
+| --- | ---: |
+| Bloom filter, key present | 110 ± 18 ns |
+| Bloom filter, key absent | 121 ± 3 ns |
+| Seek inside one 4 KB data block | 719 ± 63 ns |
+| Encode one ping (key and value) | 310 ± 195 ns |
+| Decode one ping | 250 ± 26 ns |
+| Memtable add, 40,000 entries | 3,036 ± 809 ns |
+| Memtable get, 40,000 entries | 2,344 ± 613 ns |
+| Whole write of 100 pings in one batch, into a Sediment on disk already holding 360,000 | 3,078 ± 943 µs |
+| Get, key present | 51 ± 30 µs |
+| Get, key absent (a bus never seen) | 8.5 ± 3.6 µs |
+| One bus's 15 minutes, 90 pings decoded | 480 ± 162 µs |
+| One route's 15 minutes, about 300 pings decoded | 11,819 ± 1,799 µs |
+
+The whole operations run on a Sediment as RearView runs it, holding an hour of 1,000 buses, and writes keep
+adding later polls, so they pay for flushes and compactions as they go.
+
+### What lost, and why
+
+Sediment lost most of these comparisons to RocksDB. It beat Postgres on writes, disk and tail latency, but not
+on route windows.
+
+- **RocksDB writes faster at full speed: 1.7 times on the runner, 1.6 on the laptop.** Its p99 write on the
+  runner is 11 ms against Sediment's 149 ms. Sediment's counters say why: at full speed 72 writes found the
+  previous memtable still being flushed and waited for it, 9.6 s in all, more than a quarter of the run. Sediment
+  keeps one memtable being flushed at a time, by one background thread, and at this rate fills its 4 MB memtable
+  about three times a second (118 flushes in 36 s). RocksDB's write buffer is 16 times larger. Paced at 100× the
+  feed, Sediment never waited, and its write latencies were level with RocksDB's (p50 lower, p99 55 ms against
+  50 ms). JMH suggests where a write's time goes: a memtable add costs about 3 µs, and a snapshot is about 7,200 adds (two keys a ping), about
+  22 ms, the same order as the measured write p50. If so, a memtable that is quicker to search would speed up
+  every write.
+- **RocksDB reads faster: bus tracks about 4 times, route windows about 2 times.** Sediment has no block cache:
+  every block a read needs is read from its file (from the operating system's cache, here), checked against its
+  CRC32C and parsed again. RocksDB keeps blocks it has read in a block cache by default. Sediment's data is also
+  2.2 times larger and spread over more files (86 table files after the full-speed run). The route window is one
+  scan of the route index and then one point lookup per ping, in both stores, so the lookup's cost is what
+  separates them. JMH agrees: a get whose key is there takes 51 µs, one the Bloom filters rule out 8.5 µs, and
+  the difference is the data block being read, checked and searched. The missing block cache is the likely main
+  cause; it was not measured on its own.
+- **RocksDB takes less than half the disk.** It compresses blocks with LZ4 by default; Sediment does not compress.
+  Postgres takes 2.9 times more than Sediment: a row header for every ping, and two indexes, its primary key and
+  the route index.
+- **Postgres writes slowest and has the worst tails**, 2.4 times slower than Sediment to write. Its p99 bus
+  track is 20 ms and its worst 530 ms, against under 1 ms and 9 ms for Sediment. Its median route window
+  (2.9 ms) beats Sediment's (4.3 ms): each entry of its route index points straight at its row, where each of
+  Sediment's route keys leads to a whole lookup by bus key.
+- **Crash recovery is level.** Given the same 26 MB of log, Sediment and RocksDB reopen in the same time, about
+  half a second on the runner, and none of the 18 kills, on both machines, lost a ping. Run as RearView runs it,
+  with a 4 MB memtable, Sediment never has more than a few MB of log to replay and reopens in 31 ms on the runner
+  (209 ms on the laptop). That is the other side of the small memtable that stalls writes at full speed.
+
+**What it means for RearView.** Every store kept far ahead of the feed: the slowest, Postgres, wrote 220 times
+faster than this city produces pings, and Sediment 200 to 530 times faster. So one city is not the test. A
+server polling many cities would meet Sediment's write stalls first and its read speed next. The changes these
+numbers point to, each to be measured the same way, are:
+
+1. a block cache;
+2. block compression;
+3. letting writes continue into a new memtable while more than one older one is flushed.

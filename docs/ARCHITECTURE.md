@@ -485,11 +485,12 @@ because SSTables never change after they are written: copy the files listed in t
 
 ## Evaluation (Phase 9)
 
-The same recorded workload, replayed at 1×, 10× and 100× feed speed through `PingStore`, on Sediment, RocksDB
-(RocksJava, with Sediment's exact key layout) and Postgres (one row per ping, keyed by feed, vehicle and time, with
-an index on route and time). The report gives ingest throughput, p50 and p99
-latency for each query type, write and space amplification, disk use, recovery time after a crash, and the
-hardware used. Where RocksDB is faster, the report says so and explains why.
+The same recorded workload, replayed as fast as each store takes it and at 100× feed speed through `PingStore`,
+on Sediment, RocksDB (RocksJava, with Sediment's exact key layout) and Postgres (one row per ping, keyed by feed,
+vehicle and time, with an index on route and time). The report gives ingest throughput, p50 and p99 latency for
+each query type, Sediment's write amplification and stalls, disk use, recovery time after a crash,
+and the hardware used. Where RocksDB is faster, the report says so and explains why. The results are in
+[EVALUATION.md](EVALUATION.md).
 
 `rearview-bench` does the replay. `workload` records a simulated city in the recorder's own format (by default
 300 routes, about 5,500 buses, two morning hours polled every 10 s), so every store is given the very same

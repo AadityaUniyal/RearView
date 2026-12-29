@@ -1,5 +1,6 @@
 package io.github.aadityauniyal.rearview.bench;
 
+import io.github.aadityauniyal.rearview.core.SedimentPingStore;
 import io.github.aadityauniyal.rearview.ingest.Ingester;
 import io.github.aadityauniyal.rearview.ingest.Replayer;
 import io.github.aadityauniyal.rearview.record.RecordingReader;
@@ -39,9 +40,12 @@ public final class ReplayRun {
      * @param trackPings  pings the track queries returned in all, which shows they found data
      * @param routePings  the same for the route queries
      * @param diskBytes   what the store took on disk after the last sync; -1 for a store with no disk
+     * @param engine      Sediment's own counters after the queries (amplification, flushes, compactions, stalls);
+     *                    empty for the other stores
      */
     public record Result(StoreKind store, double speed, long snapshots, long pings, double seconds, boolean keptUp,
-            Latencies writes, Latencies tracks, Latencies routes, long trackPings, long routePings, long diskBytes) {
+            Latencies writes, Latencies tracks, Latencies routes, long trackPings, long routePings, long diskBytes,
+            String engine) {
 
         public double pingsPerSecond() {
             return seconds == 0 ? 0 : pings / seconds;
@@ -101,8 +105,10 @@ public final class ReplayRun {
                     routeTimes.add(System.nanoTime() - begin);
                 }
             }
+            String engine = opened.store() instanceof SedimentPingStore sediment
+                    ? sediment.engine().stats().toString() : "";
             return new Result(kind, speed, stats.snapshots(), stats.written(), seconds, keptUp, store.writes(), tracks,
-                    routeTimes, trackPings, routePings, opened.diskBytes());
+                    routeTimes, trackPings, routePings, opened.diskBytes(), engine);
         }
     }
 

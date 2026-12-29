@@ -10,7 +10,7 @@ day?*
 
 It is built on **Sediment**, an LSM-tree storage engine written from scratch for this project.
 
-> Status: Sediment is complete (Phases 2–4). RearView polls, records and grades any city's GTFS-Realtime feed, built and tested on a simulator (Phase 1), and stores its pings in Sediment, with the same store also on RocksDB and Postgres for comparison (Phase 5). It turns pings into stop arrivals, headways and hourly wait figures, measured against the simulator's true arrivals (Phase 6, [evaluation](docs/EVALUATION.md)). Next: the REST API (Phase 7). See the [roadmap](docs/ROADMAP.md).
+> Status: Sediment is complete (Phases 2–4). RearView polls, records and grades any city's GTFS-Realtime feed, built and tested on a simulator (Phase 1), and stores its pings in Sediment, with the same store also on RocksDB and Postgres for comparison (Phase 5). It turns pings into stop arrivals, headways and hourly wait figures, measured against the simulator's true arrivals (Phase 6, [evaluation](docs/EVALUATION.md)). A REST API (Phase 7) and a web app (Phase 8) show it, with an admin area where each city's own feeds are added. Sediment is measured against RocksDB and Postgres on the same recorded feed, including where it loses (Phase 9, [evaluation](docs/EVALUATION.md#storage-sediment-against-rocksdb-and-postgres)). Next: deploy and check against real feeds and users (Phase 10). See the [roadmap](docs/ROADMAP.md).
 
 ## Two parts
 
@@ -126,7 +126,7 @@ promises no uptime, so `NEXT_PUBLIC_MAP_STYLE_URL` swaps in another style at bui
 - [Architecture and design](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Data, licences and the feed health report](docs/DATA.md)
-- [Evaluation: how accurate the arrivals and waits are](docs/EVALUATION.md)
+- [Evaluation: how accurate the arrivals and waits are, and how Sediment compares with RocksDB and Postgres](docs/EVALUATION.md)
 - [Development workflow](docs/WORKFLOW.md)
 
 ## Data

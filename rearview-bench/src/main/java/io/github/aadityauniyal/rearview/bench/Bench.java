@@ -247,6 +247,9 @@ public final class Bench {
                 + " pings in all)");
         out.println("  on disk: " + (r.diskBytes() < 0 ? "-" : String.format(Locale.ROOT, "%.1f MB",
                 r.diskBytes() / 1e6)));
+        if (!r.engine().isEmpty()) {
+            out.println("  engine: " + r.engine());
+        }
     }
 
     /** One row of {@link #TABLE_HEAD}'s table. */
