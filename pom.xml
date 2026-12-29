@@ -17,6 +17,7 @@
         <module>rearview-core</module>
         <module>rearview-stores</module>
         <module>rearview-server</module>
+        <module>rearview-bench</module>
     </modules>
 
     <properties>

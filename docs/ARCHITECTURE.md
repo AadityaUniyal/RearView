@@ -491,6 +491,15 @@ an index on route and time). The report gives ingest throughput, p50 and p99
 latency for each query type, write and space amplification, disk use, recovery time after a crash, and the
 hardware used. Where RocksDB is faster, the report says so and explains why.
 
+`rearview-bench` does the replay. `workload` records a simulated city in the recorder's own format (by default
+300 routes, about 5,500 buses, two morning hours polled every 10 s), so every store is given the very same
+bytes; a real feed's recordings replay the same way. `replay` runs them through the same `Ingester` the server
+uses into an empty store, times each snapshot's write, then asks random bus-track (one hour) and route (15
+minutes) queries of the data just written. All three stores run equally durable: each write is in the store's
+log when it returns but not forced to disk, as RearView runs Sediment (RocksDB's default writes; Postgres with
+`synchronous_commit = off`). Postgres is used only in its own `rearview_bench` schema, at a URL from the
+environment that must not hold a password.
+
 ## Key decisions
 
 | Decision | Chosen | Alternatives | Why |

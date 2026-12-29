@@ -150,7 +150,7 @@ has feeds for.
 
 ## Phase 9: Benchmarks and evaluation
 
-- [ ] `rearview-bench` module with workload replay
+- [x] `rearview-bench` module with workload replay
 - [ ] JMH microbenchmarks for the engine's hot paths
 - [ ] Sediment vs RocksDB vs Postgres on the same recordings
 - [ ] Crash recovery time
