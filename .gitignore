@@ -24,6 +24,8 @@ Thumbs.db
 # Recorded feed snapshots and local databases: large, and the data licence decides what may be shared
 data/
 recordings/
+# Copies of the store volume: they hold password hashes and sealed feed keys
+backups/
 *.sst
 *.wal
 

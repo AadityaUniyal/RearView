@@ -1,0 +1,11 @@
+# Only what the server image is built from goes to Docker: no .env, data, recordings, build output or web app.
+*
+!pom.xml
+!sediment/pom.xml
+!sediment/src/main/
+!rearview-core/pom.xml
+!rearview-core/src/main/
+!rearview-stores/pom.xml
+!rearview-server/pom.xml
+!rearview-server/src/main/
+!rearview-bench/pom.xml

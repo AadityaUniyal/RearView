@@ -498,9 +498,25 @@ before each build, because bundlers move MapLibre's module away from the worker 
 
 ### Deployment
 
-The server needs an always-on process and a persistent disk, so it cannot run on serverless functions. It runs
-as a container with a mounted volume on a small VM. The web app can be hosted separately. Backups are simple
-because SSTables never change after they are written: copy the files listed in the current manifest.
+The server needs an always-on process and a persistent disk, so it cannot run on serverless functions. It runs as
+a container with a mounted volume on a small VM, beside the web app's container; `compose.yaml` runs both, and
+[DEPLOY.md](DEPLOY.md) says how.
+
+- **Server image** (`Dockerfile`): built with Maven on JDK 17, run on the JRE 17 image as the jars and their
+  dependencies on a class path, not one repackaged jar. Only the modules the server uses go in (no RocksDB or
+  Postgres). The JVM is the container's first process, so SIGTERM reaches it and Spring closes the store.
+- **Web image** (`web/Dockerfile`): Next.js's standalone output, a `server.js` with only the files it needs, run on
+  Node 22. No `.env` file reaches the build, since standalone output copies them.
+- **Volume:** one, at `/data`, with the store at `/data/rearview`. It holds everything RearView keeps except the
+  master key, which comes from the environment.
+- **Exposure:** only the web app is published, on the machine's loopback address for an HTTPS proxy; the server
+  is reachable only over the project's own network. Both containers run as their own users, with read-only
+  filesystems apart from `/tmp` and `/data`, no Linux capabilities, and base images pinned by digest.
+- **Backups** stop the server for a moment and copy the volume. Tables never change once written, so a later
+  version could copy the files the current manifest lists while the server runs.
+
+CI builds both images, starts them, waits until both report healthy, and checks the API answers through the web
+app and that the server publishes no port.
 
 ---
 

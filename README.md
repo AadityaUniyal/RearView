@@ -137,7 +137,7 @@ breaks down where that comes from. A real feed's error will differ, and checking
 
 | Done | Next |
 | --- | --- |
-| Phases 0–9: feeds and simulator, Sediment (log, tables, compaction, block cache), ingest into three stores, arrivals and waits, REST API, web app with admin area, benchmarks and evaluation. Phase 10 so far: a [security review](docs/SECURITY.md) with its fixes | The rest of Phase 10: deploying it, recording a real city's feed, checking arrivals against a real trip by hand, and putting it in front of commuters |
+| Phases 0–9: feeds and simulator, Sediment (log, tables, compaction, block cache), ingest into three stores, arrivals and waits, REST API, web app with admin area, benchmarks and evaluation. Phase 10 so far: a [security review](docs/SECURITY.md) with its fixes, and [container images](docs/DEPLOY.md) | The rest of Phase 10: deploying it, recording a real city's feed, checking arrivals against a real trip by hand, and putting it in front of commuters |
 
 RearView has so far run on simulated feeds only. It has not yet been deployed or used by anyone outside the
 project. The plan, step by step, is in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -217,7 +217,16 @@ URL. To repeat the published numbers, run the Benchmark workflow from the reposi
 
 ## Running it for a real city
 
-Give the server a store so data is kept between runs. With no admin in the store yet, the server asks for the
+To run it on a server, use the containers: [docs/DEPLOY.md](docs/DEPLOY.md) covers the master key, the first
+admin, starting, updating, and backing up the data volume. In short:
+
+```bash
+docker compose run --rm -T server new-master-key >> .env
+docker compose run --rm server create-admin --store /data/rearview --name NAME
+docker compose up -d --wait
+```
+
+Without Docker, give the server a store so data is kept between runs. With no admin in the store yet, the server asks for the
 first one at the console, or you can stop it and run `create-admin`. Then sign in for a session token.
 `signin.json` is a file you write with `{"name": "asha", "password": "..."}` and delete afterwards, so the password
 never lands in your shell history:
@@ -269,6 +278,7 @@ unit tests and `npm run build` checks types and builds the app.
 | [`rearview-server/`](rearview-server) | Feeds, polling, recording, the simulator, timetables, ingest, arrival detection, the REST API, the admin and the command line |
 | [`rearview-bench/`](rearview-bench) | Replay, store comparison, crash recovery and JMH benchmarks |
 | [`web/`](web) | The Next.js web app |
+| [`Dockerfile`](Dockerfile), [`web/Dockerfile`](web/Dockerfile), [`compose.yaml`](compose.yaml) | The container images and how they run together |
 
 ## Docs
 
@@ -276,6 +286,7 @@ unit tests and `npm run build` checks types and builds the app.
 - [Architecture and design](docs/ARCHITECTURE.md): file formats, compaction, concurrency, the API and the web app
 - [Evaluation](docs/EVALUATION.md): how accurate arrivals and waits are, and how Sediment compares with RocksDB and Postgres
 - [Roadmap](docs/ROADMAP.md): every step, done and to do
+- [Running it with Docker](docs/DEPLOY.md): the containers, the data volume, backups and updates
 - [Security](docs/SECURITY.md): what the review before deployment checked, fixed and left open
 - [Data, licences and the feed health report](docs/DATA.md)
 - [Development workflow](docs/WORKFLOW.md)

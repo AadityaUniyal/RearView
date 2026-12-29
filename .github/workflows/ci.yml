@@ -70,3 +70,28 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The container images deployment uses: both must build, start, report healthy and answer through the web app.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and start both images
+        run: docker compose -p rearview-ci up -d --build --wait --wait-timeout 180
+
+      - name: Answer through the web app
+        run: |
+          curl -fsS http://127.0.0.1:3000/api/health
+          curl -fsS http://127.0.0.1:3000/api/cities
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/admin/feeds)" = 401
+          test -z "$(docker compose -p rearview-ci port server 8080 2>/dev/null | grep -v ':0$')"
+
+      - name: Show logs
+        if: failure()
+        run: docker compose -p rearview-ci logs
+
+      - name: Stop
+        if: always()
+        run: docker compose -p rearview-ci down -v

@@ -161,7 +161,7 @@ has feeds for.
 
 ## Phase 10: Deploy and validate with users
 
-- [ ] Container image and volume layout
+- [x] Container image and volume layout
 - [x] Security review of the admin sign-in and key storage
 - [ ] Deploy the server and web app
 - [ ] Monitoring of ingest lag per feed and disk use

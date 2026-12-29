@@ -1,0 +1,47 @@
+# RearView on one machine: the server, which keeps everything it stores in the rearview-data volume, and the web
+# app in front of it. Only the web app is published, and only on this machine's loopback address, for an HTTPS
+# proxy on the same machine to reach. How to run it: docs/DEPLOY.md.
+name: rearview
+
+services:
+  server:
+    build: .
+    image: rearview-server
+    restart: unless-stopped
+    environment:
+      # Encrypts the feed keys in the store. Taken from the shell or from the .env file beside this one, which git
+      # ignores. Without it the server runs, but feeds that need a key wait.
+      REARVIEW_MASTER_KEY: ${REARVIEW_MASTER_KEY:-}
+    volumes:
+      - rearview-data:/data
+    # No ports: only the web app reaches the server, over this project's own network.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Time to close the store cleanly after SIGTERM.
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: web
+      args:
+        NEXT_PUBLIC_MAP_STYLE_URL: ${NEXT_PUBLIC_MAP_STYLE_URL:-}
+    image: rearview-web
+    restart: unless-stopped
+    environment:
+      REARVIEW_API_URL: http://server:8080
+    ports:
+      # REARVIEW_WEB_PORT moves it off 3000 on this machine.
+      - "127.0.0.1:${REARVIEW_WEB_PORT:-3000}:3000"
+    depends_on:
+      - server
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  rearview-data:

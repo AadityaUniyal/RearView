@@ -1,0 +1,8 @@
+# No .env file may reach the image: a standalone build copies .env files into its output.
+.env
+.env.*
+node_modules
+.next
+tsconfig.tsbuildinfo
+Dockerfile
+.dockerignore
