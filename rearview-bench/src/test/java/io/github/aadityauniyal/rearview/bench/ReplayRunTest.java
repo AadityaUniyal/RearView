@@ -100,11 +100,24 @@ class ReplayRunTest {
 
     @Test
     void aPacedReplayWaitsForTheFeedsOwnRhythm() throws IOException {
-        // 360 snapshots 10 s apart, at 3600 times speed: about a second.
+        // 360 snapshots 10 s apart, at 3600 times speed: about a second. A paced replay can never finish early,
+        // however slow or busy the machine, so only that is checked against the clock here. Whether it also kept
+        // up depends on the machine; the rule that decides it is checked below without a clock.
         ReplayRun.Result paced = ReplayRun.run(StoreKind.MEMORY, StoreKind.MEMORY.open(null, Map.of()),
                 recorded.feedDirectory(), 3600, 10, 3);
         assertTrue(paced.seconds() >= 0.95, String.valueOf(paced.seconds()));
-        assertTrue(paced.keptUp(), String.valueOf(paced.seconds()));
+        assertEquals(recorded.snapshots(), paced.snapshots());
+    }
+
+    @Test
+    void aReplayKeptUpIfItTookAtMostFivePercentLongerThanThePacedRecording() {
+        // Two hours at 100 times speed is 72 s, so up to 75.6 s keeps up.
+        assertTrue(ReplayRun.keptUp(72.0, 7200, 100));
+        assertTrue(ReplayRun.keptUp(75.6, 7200, 100));
+        assertFalse(ReplayRun.keptUp(75.7, 7200, 100));
+        assertFalse(ReplayRun.keptUp(1.24, 3590, 3600), "the run that once failed this test on a busy laptop");
+        assertTrue(ReplayRun.keptUp(0.99, 3590, 3600));
+        assertTrue(ReplayRun.keptUp(1_000_000, 7200, 0), "at speed 0 there is no pace to keep");
     }
 
     @Test

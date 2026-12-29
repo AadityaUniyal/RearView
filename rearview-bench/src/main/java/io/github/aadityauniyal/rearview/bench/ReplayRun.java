@@ -56,6 +56,18 @@ public final class ReplayRun {
     }
 
     /** Replays {@code feedDirectory} into the opened store, which this closes, and runs {@code queries} of each. */
+    /** How much longer than the paced recording a replay may take and still count as keeping up. */
+    static final double KEPT_UP_SLACK = 1.05;
+
+    /**
+     * Whether a replay that took {@code seconds} kept up with a recording that spanned {@code recordedSeconds},
+     * played at {@code speed}: no more than 5% longer than the recording divided by the speed. At speed 0 there is
+     * no pace to keep, so it always did.
+     */
+    static boolean keptUp(double seconds, double recordedSeconds, double speed) {
+        return speed == 0 || seconds <= recordedSeconds / speed * KEPT_UP_SLACK;
+    }
+
     public static Result run(StoreKind kind, StoreKind.Opened opened, Path feedDirectory, double speed, int queries,
             long seed) throws IOException {
         TimedPingStore store = new TimedPingStore(opened.store());
@@ -82,7 +94,7 @@ public final class ReplayRun {
                 throw new IllegalArgumentException("the recording in " + feedDirectory + " holds no pings to replay");
             }
             double seconds = stats.elapsed().toNanos() / 1e9;
-            boolean keptUp = speed == 0 || seconds <= (fetched[1] - fetched[0]) / 1000.0 / speed * 1.05;
+            boolean keptUp = keptUp(seconds, (fetched[1] - fetched[0]) / 1000.0, speed);
 
             Random random = new Random(seed);
             List<String> vehicles = store.vehicles();
