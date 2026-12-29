@@ -137,7 +137,7 @@ breaks down where that comes from. A real feed's error will differ, and checking
 
 | Done | Next |
 | --- | --- |
-| Phases 0–9: feeds and simulator, Sediment (log, tables, compaction, block cache), ingest into three stores, arrivals and waits, REST API, web app with admin area, benchmarks and evaluation | Phase 10: a security review, deploying it, recording a real city's feed, checking arrivals against a real trip by hand, and putting it in front of commuters |
+| Phases 0–9: feeds and simulator, Sediment (log, tables, compaction, block cache), ingest into three stores, arrivals and waits, REST API, web app with admin area, benchmarks and evaluation. Phase 10 so far: a [security review](docs/SECURITY.md) with its fixes | The rest of Phase 10: deploying it, recording a real city's feed, checking arrivals against a real trip by hand, and putting it in front of commuters |
 
 RearView has so far run on simulated feeds only. It has not yet been deployed or used by anyone outside the
 project. The plan, step by step, is in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -276,6 +276,7 @@ unit tests and `npm run build` checks types and builds the app.
 - [Architecture and design](docs/ARCHITECTURE.md): file formats, compaction, concurrency, the API and the web app
 - [Evaluation](docs/EVALUATION.md): how accurate arrivals and waits are, and how Sediment compares with RocksDB and Postgres
 - [Roadmap](docs/ROADMAP.md): every step, done and to do
+- [Security](docs/SECURITY.md): what the review before deployment checked, fixed and left open
 - [Data, licences and the feed health report](docs/DATA.md)
 - [Development workflow](docs/WORKFLOW.md)
 

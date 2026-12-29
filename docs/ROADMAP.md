@@ -162,7 +162,7 @@ has feeds for.
 ## Phase 10: Deploy and validate with users
 
 - [ ] Container image and volume layout
-- [ ] Security review of the admin sign-in and key storage
+- [x] Security review of the admin sign-in and key storage
 - [ ] Deploy the server and web app
 - [ ] Monitoring of ingest lag per feed and disk use
 - [ ] Add the first real feed through the admin pages and record its health report in `docs/DATA.md`
