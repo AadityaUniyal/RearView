@@ -500,6 +500,12 @@ log when it returns but not forced to disk, as RearView runs Sediment (RocksDB's
 `synchronous_commit = off`). Postgres is used only in its own `rearview_bench` schema, at a URL from the
 environment that must not hold a password.
 
+The same module holds JMH microbenchmarks, so a change to one inner loop can be measured on its own. `HotPaths`
+times the engine's pieces on ping keys: Bloom filter hits and misses, a memtable add and get, a seek inside one
+data block, and a ping's encode and decode. `EngineOps` times whole operations on a Sediment on disk holding an
+hour of 1,000 buses: a 100-ping snapshot write, a point get that hits or misses, and a 15-minute bus track and
+route window. A test runs each once and checks its answer, so a benchmark cannot quietly measure the wrong thing.
+
 ## Key decisions
 
 | Decision | Chosen | Alternatives | Why |
