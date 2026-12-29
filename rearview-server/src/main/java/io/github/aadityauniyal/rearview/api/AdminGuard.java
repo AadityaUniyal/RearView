@@ -18,6 +18,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * <p>A header rather than a cookie: browsers never send it by themselves, so another site cannot make a signed-in
  * admin's browser act for it.
+ *
+ * <p>Every admin answer, the sign-in that carries a new token included, is marked {@code no-store}, so neither the
+ * browser nor anything between it and the server keeps a copy.
  */
 @Configuration(proxyBeanMethods = false)
 public class AdminGuard implements HandlerInterceptor, WebMvcConfigurer {
@@ -43,6 +46,7 @@ public class AdminGuard implements HandlerInterceptor, WebMvcConfigurer {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
+        response.setHeader("Cache-Control", "no-store");
         if (request.getMethod().equals("POST") && request.getRequestURI().equals(SIGN_IN)) {
             return true;
         }

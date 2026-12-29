@@ -410,7 +410,8 @@ measure is null rather than zero.
   signed-in admin. A session ends after 30 minutes unused, 12 hours after sign-in, or on sign-out; sessions are
   held in memory, only as SHA-256 hashes of their tokens, so a restart signs everyone out. Every path under
   `/api/admin` other than signing in answers 401 without a live session, before any controller runs, also for
-  paths that do not exist. A test reads the server's route table and sends every admin endpoint, as found
+  paths that do not exist. Every admin answer, the sign-in with its new token included, is marked
+  `Cache-Control: no-store`. A test reads the server's route table and sends every admin endpoint, as found
   there, requests with no token, a malformed one, an unknown one and a signed-out one, and checks each is
   refused and changed nothing; another checks that every endpoint outside `/api/admin` only reads.
 - **Failed sign-ins:** after five in a row for one name it is locked for a minute, doubling with each further
@@ -445,7 +446,11 @@ It forwards only `Accept`, `Authorization` and `Content-Type`, passes back only 
 the pages use, never steps outside `/api`, rewrites a `Location` that points at the server into a path, and
 answers 502 without naming the server when it cannot be reached. Both the web app and the server refuse a request
 body over 64 KB with 413, whether or not its length is declared, before reading the rest; the largest body the API
-takes, a feed's settings, is a few kilobytes. MapLibre's Web Worker is copied into `public/`
+takes, a feed's settings, is a few kilobytes. Every page is sent with headers that forbid other sites to frame
+it (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), so an admin page cannot be overlaid to trick a click, along
+with `nosniff`, a referrer policy that sends other sites only the origin, and a permissions policy that turns off
+camera, microphone and location. There is no script policy, as Next.js puts scripts inline in each page; HSTS is
+for whatever terminates HTTPS in front of the app. MapLibre's Web Worker is copied into `public/`
 before each build, because bundlers move MapLibre's module away from the worker file it expects beside it.
 
 - **Cities:** the home page lists every city served, with a filter box, and shows each as a point on a map of

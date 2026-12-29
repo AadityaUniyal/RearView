@@ -55,9 +55,12 @@ class AdminSessionControllerTest {
         Instant expires = Instant.parse(body.get("expiresAt").asString());
         assertTrue(expires.isAfter(Instant.now().plusSeconds(29 * 60)), "thirty minutes from now");
         assertFalse(signedIn.body().contains(PASSWORD));
+        assertEquals("no-store", signedIn.header("Cache-Control"), "the token is never cached");
 
         Api.Answer current = api.send("GET", "/api/admin/session", null, token, null);
         assertEquals(200, current.status());
+        assertEquals("no-store", current.header("Cache-Control"));
+        assertEquals("no-store", api.get("/api/admin/feeds").header("Cache-Control"), "refused answers too");
         assertEquals(name, current.json().get("name").asString());
         assertFalse(current.body().contains(token), "the token is shown only at sign-in");
 
