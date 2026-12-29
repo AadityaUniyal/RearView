@@ -1,7 +1,8 @@
 name: Benchmark
 
-# Sediment, RocksDB and Postgres given the very same recorded feed on the very same machine. On demand only: one
-# run takes some minutes and its numbers are for docs/EVALUATION.md, not a pass or fail.
+# Sediment, RocksDB and Postgres given the very same recorded feed on the very same machine, then crash recovery
+# for the two embedded stores. On demand only: one run takes some minutes and its numbers are for
+# docs/EVALUATION.md, not a pass or fail.
 on:
   workflow_dispatch:
     inputs:
@@ -70,6 +71,13 @@ jobs:
           --stores sediment,rocksdb,postgres"
           | tee "$RUNNER_TEMP/results.txt"
 
+      - name: Crash recovery
+        shell: bash
+        run: >
+          mvn -B -ntp -q -pl rearview-bench exec:java
+          -Dexec.args="recovery --dir $RUNNER_TEMP/recovery"
+          | tee "$RUNNER_TEMP/recovery.txt"
+
       - name: Summary
         if: always()
         run: |
@@ -77,6 +85,10 @@ jobs:
             echo "### Results"
             echo
             grep '^|' "$RUNNER_TEMP/results.txt" || echo "No results."
+            echo
+            echo "### Crash recovery"
+            echo
+            grep '^|' "$RUNNER_TEMP/recovery.txt" || echo "No results."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep results
@@ -84,4 +96,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bench-results
-          path: ${{ runner.temp }}/results.txt
+          path: |
+            ${{ runner.temp }}/results.txt
+            ${{ runner.temp }}/recovery.txt

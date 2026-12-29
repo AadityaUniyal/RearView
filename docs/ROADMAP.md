@@ -153,7 +153,7 @@ has feeds for.
 - [x] `rearview-bench` module with workload replay
 - [x] JMH microbenchmarks for the engine's hot paths
 - [x] Sediment vs RocksDB vs Postgres on the same recordings
-- [ ] Crash recovery time
+- [x] Crash recovery time
 - [ ] `docs/EVALUATION.md` with results, hardware and what lost
 
 ## Phase 10: Deploy and validate with users

@@ -27,6 +27,9 @@ import java.util.stream.Stream;
  * compare  --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] [--queries N]
  *     Records one workload into DIR/recordings, replays it into each store in turn under DIR, and prints one
  *     table of them all. DIR must be new or empty.
+ * recovery --dir DIR [--snapshots N] [--trials N]
+ *     Kills a writing process after N polls of 1,000 buses and times reopening its store, for Sediment as RearView
+ *     runs it, Sediment with a 64 MB memtable, and RocksDB, each --trials times. DIR must be new or empty.
  * </pre>
  */
 public final class Bench {
@@ -49,6 +52,7 @@ public final class Bench {
                 case "workload" -> workload(options, out);
                 case "replay" -> replay(options, out, environment);
                 case "compare" -> compare(options, out, environment);
+                case "recovery" -> recovery(options, out);
                 default -> {
                     err.println("unknown command " + args[0] + "\n" + usage());
                     return 2;
@@ -71,7 +75,8 @@ public final class Bench {
                        replay --recordings DIR --store sediment|rocksdb|postgres [--dir DIR] [--speed X] \
                 [--queries N] [--seed N]
                        compare --dir DIR [--stores sediment,rocksdb,postgres] [workload options] [--speed X] \
-                [--queries N]""";
+                [--queries N]
+                       recovery --dir DIR [--snapshots N] [--trials N]""";
     }
 
     /** The table's head, for the rows {@link #row} prints. */
@@ -152,6 +157,57 @@ public final class Bench {
                 number(options, "seed", 1));
         details(result, out);
         out.println(row(result));
+    }
+
+    /** The recovery table's head, for {@link #recovery}. */
+    static final String RECOVERY_HEAD = """
+            | Store | Memtable | Pings written | Log to replay, most (MB) | Open, median (ms) | Open, slowest (ms) \
+            | Pings lost |
+            |---|---|---:|---:|---:|---:|---:|""";
+
+    private static void recovery(Map<String, String> options, PrintStream out) throws IOException {
+        Path dir = Path.of(required(options, "dir"));
+        int snapshots = (int) number(options, "snapshots", 300);
+        int trials = (int) number(options, "trials", 3);
+        if (snapshots < 1 || trials < 1) {
+            throw new IllegalArgumentException("--snapshots and --trials must be at least 1");
+        }
+        requireEmpty(dir);
+        // Sediment as RearView runs it, Sediment with RocksDB's default write buffer, and RocksDB as it comes.
+        record Setup(StoreKind store, long memtableBytes, String label) {
+        }
+        List<Setup> setups = List.of(new Setup(StoreKind.SEDIMENT, 0, "4 MB (default)"),
+                new Setup(StoreKind.SEDIMENT, 64L << 20, "64 MB"),
+                new Setup(StoreKind.ROCKSDB, 0, "64 MB (default)"));
+        List<String> rows = new ArrayList<>();
+        for (Setup setup : setups) {
+            List<CrashRecovery.Trial> done = new ArrayList<>();
+            for (int t = 0; t < trials; t++) {
+                Path trialDir = dir.resolve(setup.store().name().toLowerCase(Locale.ROOT) + "-"
+                        + (setup.memtableBytes() >> 20) + "-" + t);
+                CrashRecovery.Trial trial;
+                try {
+                    trial = CrashRecovery.trial(setup.store(), trialDir, snapshots, setup.memtableBytes());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", e);
+                }
+                out.printf(Locale.ROOT, "%s, memtable %s: killed after %d pings; %.1f MB of log; opened in %.0f ms; "
+                        + "%d pings lost%s%n", setup.store().name().toLowerCase(Locale.ROOT), setup.label(),
+                        trial.pingsWritten(), trial.logBytes() / 1e6, trial.openMillis(), trial.lost(),
+                        trial.report().isEmpty() ? "" : " (" + trial.report() + ")");
+                done.add(trial);
+            }
+            double[] opens = done.stream().mapToDouble(CrashRecovery.Trial::openMillis).sorted().toArray();
+            rows.add(String.format(Locale.ROOT, "| %s | %s | %d | %.1f | %.0f | %.0f | %d |",
+                    setup.store().name().toLowerCase(Locale.ROOT), setup.label(), done.get(0).pingsWritten(),
+                    done.stream().mapToLong(CrashRecovery.Trial::logBytes).max().orElse(0) / 1e6,
+                    opens[opens.length / 2], opens[opens.length - 1],
+                    done.stream().mapToLong(CrashRecovery.Trial::lost).max().orElse(0)));
+        }
+        out.println();
+        out.println(RECOVERY_HEAD);
+        rows.forEach(out::println);
     }
 
     private static void requireEmpty(Path dir) throws IOException {

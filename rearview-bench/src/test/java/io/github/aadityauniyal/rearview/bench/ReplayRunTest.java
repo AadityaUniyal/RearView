@@ -166,6 +166,9 @@ class ReplayRunTest {
         String printed = bytes.toString(StandardCharsets.UTF_8);
         assertTrue(printed.contains("Recorded 360 snapshots of a city of 2 routes"), printed);
         assertTrue(printed.contains(Bench.TABLE_HEAD), printed);
+        assertEquals(2, Bench.TABLE_HEAD.lines().count(), Bench.TABLE_HEAD);
+        assertEquals(10, Bench.TABLE_HEAD.lines().findFirst().orElseThrow().split("\\|", -1).length,
+                "nine bars around eight columns, as each row has");
         List<String> rows = printed.lines().filter(line -> line.startsWith("| sediment | max | ")
                 || line.startsWith("| rocksdb | max | ")).toList();
         assertEquals(2, rows.size(), printed);

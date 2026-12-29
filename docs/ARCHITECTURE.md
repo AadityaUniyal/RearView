@@ -503,6 +503,13 @@ for all of them, and prints a single table. The on-demand `Benchmark` workflow r
 a Postgres service beside it, so all three stores are measured on the same machine, and puts the table and the
 machine's description in the run's summary.
 
+`recovery` measures crash recovery. A child JVM opens the store as RearView runs it, writes polls of 1,000 buses
+and halts without closing, as a killed process would; the bench then times reopening the store, which replays
+the write-ahead log, and reads every bus's track to count lost pings. It runs Sediment with its default 4 MB
+memtable and with a 64 MB one, RocksDB's default write buffer, so the two engines can be compared on the same
+amount of log. This is a crashed process, not a power cut: what the store had handed to the operating system
+survives, so it shows recovery time and correctness of replay, not what an unsynced log can lose.
+
 The same module holds JMH microbenchmarks, so a change to one inner loop can be measured on its own. `HotPaths`
 times the engine's pieces on ping keys: Bloom filter hits and misses, a memtable add and get, a seek inside one
 data block, and a ping's encode and decode. `EngineOps` times whole operations on a Sediment on disk holding an
