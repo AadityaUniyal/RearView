@@ -445,7 +445,11 @@ before each build, because bundlers move MapLibre's module away from the worker 
   for again every 15 seconds while the page is in view and not at all while it is hidden. A position over a
   minute and a half old is drawn faded. A switch hides them, and the page says they are context only: no figure
   shown anywhere is taken from them.
-- **Under the hood:** Sediment's levels, compactions and amplification, updating live.
+- **Under the hood:** `/under-the-hood`, linked from every page's header. It says how a position travels through
+  Sediment (log, memtable, level-0 file, compaction) and shows the engine's own counters, asked for again every 5
+  seconds while the page is in view: files and bytes per level as a table with a bar on one linear scale, write
+  and space amplification, the share of table files Bloom filters skipped, writes held back, and flushes and
+  compactions since the page was opened. A server that keeps its data in memory says so instead.
 
 ### Deployment
 

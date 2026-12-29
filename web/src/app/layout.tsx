@@ -21,6 +21,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             RearView
           </Link>
           <span className="tagline">How reliable have the buses been?</span>
+          <Link href="/under-the-hood" className="top-link">
+            Under the hood
+          </Link>
         </header>
         <main className="page">{children}</main>
       </body>

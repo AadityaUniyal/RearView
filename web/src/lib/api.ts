@@ -117,3 +117,9 @@ export async function live(city: string, route: string | null, init?: RequestIni
   const query = route === null ? "" : `?${new URLSearchParams({ route })}`;
   return getJson(`/api/cities/${segment(city)}/live${query}`, init, fetchImpl);
 }
+
+/** Sediment's counters; a 404 means the server keeps its data in memory. */
+export async function engineStats(init?: RequestInit, fetchImpl?: typeof fetch):
+    Promise<import("./engine").EngineStats> {
+  return getJson("/api/engine/stats", init, fetchImpl);
+}
