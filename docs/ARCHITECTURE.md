@@ -503,6 +503,9 @@ before each build, because bundlers move MapLibre's module away from the worker 
   GET, and Next.js's soft-navigation data. The admin area (`/admin`, `/api/admin`) is never read from or written
   to a cache, matched on the decoded, lower-case path so `/%61dmin` is caught too; a test loads `sw.js` in a
   sandbox and checks this. A new release's worker clears the last release's caches when it takes over.
+- **Offline page:** `/offline`, built ahead and kept by the worker when it installs, with every `/_next/static`
+  file its HTML names. With no signal, a page that was never kept gets this page instead: it says so and still
+  lists My stops with their last figures, as those live in the browser.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for

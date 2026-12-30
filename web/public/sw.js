@@ -2,7 +2,8 @@
  * RearView's service worker. It keeps the app's pages and build files so the app opens with no signal.
  *
  * - Build files (/_next/static, hashed and never changed) and icons: from the cache, fetched once.
- * - Pages: from the network while there is one, kept for when there is none.
+ * - Pages: from the network while there is one, kept for when there is none. A page never kept is answered,
+ *   with no signal, by /offline, which is kept when the worker installs.
  * - Everything else goes to the network untouched: other sites (map tiles), the API, anything but GET, and
  *   above all the admin area (/admin and /api/admin), which is never read from or written to a cache.
  *
@@ -13,6 +14,7 @@ const VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
 const PAGES = "rearview-pages-" + VERSION;
 const STATIC = "rearview-static-" + VERSION;
 const OWN_PREFIXES = ["rearview-pages-", "rearview-static-"];
+const OFFLINE_PAGE = "/offline";
 
 /** "static", "page", or null to leave the request to the network. */
 function policyFor(request) {
@@ -45,6 +47,20 @@ self.addEventListener("fetch", (event) => {
   else if (how === "page") event.respondWith(networkFirst(event.request));
 });
 
+self.addEventListener("install", (event) => {
+  // If the offline page cannot be fetched the worker does not install, and the next visit tries again.
+  event.waitUntil(
+    (async () => {
+      const page = await fetch(OFFLINE_PAGE);
+      if (!page.ok) throw new Error("offline page: " + page.status);
+      await (await caches.open(PAGES)).put(OFFLINE_PAGE, page.clone());
+      // Its scripts and styles too, so it can list My stops with no signal.
+      const files = new Set((await page.text()).match(/\/_next\/static\/[^"'\s)\\]+/g) || []);
+      await (await caches.open(STATIC)).addAll([...files]);
+    })(),
+  );
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -74,7 +90,7 @@ async function networkFirst(request) {
     if (response.ok && !response.redirected) await cache.put(request, response.clone());
     return response;
   } catch (error) {
-    const hit = await cache.match(request);
+    const hit = (await cache.match(request)) || (await cache.match(OFFLINE_PAGE));
     if (hit) return hit;
     throw error;
   }
