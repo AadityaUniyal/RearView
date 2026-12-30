@@ -472,9 +472,8 @@ before each build, because bundlers move MapLibre's module away from the worker 
 - **Stop:** `/city/{city}/stop/{stop}`, with no map, so it loads quickly on a slow connection. It lists every
   route that calls at the stop, one line per direction, with the usual wait for an arrival time and a weekday or
   weekend. The choice is kept in the address (`?at=08:40&day=weekday`), so a shared link asks the same
-  question; with none there, the page asks about now on the city's clocks, and changing it fetches nothing
-  new. The usual wait averages that hour's figures over the matching days, each
-  day counted as many times as it has hours measured. Each route's figures are fetched four at a time, and a
+  question; with none there, the page asks about now on the city's clocks. The waits come from the stop's
+  `/waits` endpoint, one request for every route, asked again only when the hour or the day type changes. A
   line links to the route's heatmap at this stop.
 - **My stops:** a stop page's "Save to My stops" button keeps the stop's city, id and name in the browser's
   `localStorage` (`rearview.myStops`), newest first and at most 20. There is no account and nothing is sent to

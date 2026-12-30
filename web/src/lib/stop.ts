@@ -1,6 +1,6 @@
 /** A stop's usual waits: every route there, for one hour of a weekday or of a weekend. */
 
-import { WEEKDAYS, type Cell, type Reliability, type Weekday } from "./reliability";
+import { WEEKDAYS, type Weekday } from "./reliability";
 
 export type DayType = "weekday" | "weekend";
 
@@ -16,28 +16,6 @@ export function cityClock(ms: number, zone: string): { weekday: Weekday; hour: n
   const weekday = part("weekday").toUpperCase() as Weekday;
   return { weekday: WEEKDAYS.includes(weekday) ? weekday : "MONDAY", hour: Number(part("hour")),
     minute: Number(part("minute")) };
-}
-
-export type UsualWait = { seconds: number; hours: number };
-
-/**
- * The usual wait in one hour across the days of one type, from the cells of one direction. Each cell's average
- * counts as many times as it has hours measured, so a weekday with four weeks of data outweighs one with a single
- * week. That is close to, but not quite, pooling every wait: an hour with more buses counts the same as one with
- * fewer. Null when no such hour has a wait measured.
- */
-export function usualWait(cells: Cell[], hour: number, dayType: DayType): UsualWait | null {
-  let weighted = 0;
-  let hours = 0;
-  for (const cell of cells) {
-    if (cell.hour !== hour || dayTypeOf(cell.weekday) !== dayType || cell.averageWaitSeconds === null
-        || cell.hours <= 0) {
-      continue;
-    }
-    weighted += cell.averageWaitSeconds * cell.hours;
-    hours += cell.hours;
-  }
-  return hours === 0 ? null : { seconds: weighted / hours, hours };
 }
 
 export type Heading = { directionId: number | null; headsign: string };
@@ -58,36 +36,30 @@ export type StopRoutes = {
   routes: StopRoute[];
 };
 
-/** One line of the stop page: a route in one direction, and its usual wait. */
-export type WaitLine = { directionId: number | null; headsign: string; wait: UsualWait | null };
-
 /**
- * A route's lines at the stop. Directions come from the timetable's headings; when it has none for this stop,
- * from whatever directions the measured figures hold, named only by the route.
+ * A route at the stop in one direction, with the average wait of the chosen hours, every headway pooled by the
+ * server; null when no two buses were seen in them.
  */
-export function waitLines(route: StopRoute, view: Reliability, hour: number, dayType: DayType): WaitLine[] {
-  const cellsOf = (id: number | null) => view.directions.find((d) => d.directionId === id)?.cells ?? [];
-  if (route.headings.length > 0) {
-    return route.headings.map((h) => ({ directionId: h.directionId, headsign: h.headsign,
-      wait: usualWait(cellsOf(h.directionId), hour, dayType) }));
-  }
-  return view.directions.map((d) => ({ directionId: d.directionId, headsign: "",
-    wait: usualWait(d.cells, hour, dayType) }));
-}
+export type WaitLine = {
+  directionId: number | null;
+  headsign: string;
+  averageWaitSeconds: number | null;
+  hours: number;
+  arrivals: number;
+};
 
-/** Runs {@code task} on every item, at most {@code size} at a time, and gives the results in the items' order. */
-export async function inBatches<T, R>(items: T[], size: number, task: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await task(items[index]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
-  return results;
-}
+/** The server's answer for one stop, one hour and one day type: every route, each direction a line. */
+export type StopWaits = {
+  city: string;
+  stopId: string;
+  timezone: string;
+  hour: number;
+  day: DayType;
+  weeks: number;
+  from: string | null;
+  to: string | null;
+  routes: { id: string; name: string; lines: WaitLine[] }[];
+};
 
 /** When the commuter means to arrive: a time on the city's clocks, on a weekday or at a weekend. */
 export type Arrival = { hour: number; minute: number; dayType: DayType };

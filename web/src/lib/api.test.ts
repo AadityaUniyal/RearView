@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, cities, errorMessage, fromSegment, getJson, searchStops, segment, stopRoutes } from "./api";
+import { ApiError, cities, errorMessage, fromSegment, getJson, searchStops, segment, stopRoutes, stopWaits } from "./api";
 
 function answering(status: number, body: unknown): typeof fetch {
   return (async () => new Response(body === undefined ? "not json" : JSON.stringify(body), { status })) as typeof fetch;
@@ -78,6 +78,18 @@ describe("searchStops", () => {
     const found = await searchStops("delhi", "गेट & 2", 8, {}, spy);
     expect(asked).toBe(`/api/cities/delhi/stops?q=${encodeURIComponent("गेट")}+%26+2&limit=8`);
     expect(found).toEqual({ total: 1, stops: [{ id: "s" }] });
+  });
+});
+
+describe("stopWaits", () => {
+  it("asks for one hour and day type at a stop", async () => {
+    let asked = "";
+    const spy = (async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({ routes: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await stopWaits("delhi", "a b", 8, "weekend", 4, {}, spy);
+    expect(asked).toBe("/api/cities/delhi/stops/a%20b/waits?hour=8&day=weekend&weeks=4");
   });
 });
 

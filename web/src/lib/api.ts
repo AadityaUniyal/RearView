@@ -120,6 +120,13 @@ export async function stopRoutes(city: string, stop: string, init?: RequestInit,
   return getJson(`/api/cities/${segment(city)}/stops/${segment(stop)}/routes`, init, fetchImpl);
 }
 
+/** Every route's usual wait at a stop in one hour of a weekday or a weekend, in one small answer. */
+export async function stopWaits(city: string, stop: string, hour: number, day: import("./stop").DayType,
+    weeks: number, init?: RequestInit, fetchImpl?: typeof fetch): Promise<import("./stop").StopWaits> {
+  const query = new URLSearchParams({ hour: String(hour), day, weeks: String(weeks) });
+  return getJson(`/api/cities/${segment(city)}/stops/${segment(stop)}/waits?${query}`, init, fetchImpl);
+}
+
 export async function reliability(city: string, route: string, stop: string, weeks: number, init?: RequestInit,
     fetchImpl?: typeof fetch): Promise<import("./reliability").Reliability> {
   const path = `/api/cities/${segment(city)}/routes/${segment(route)}/stops/${segment(stop)}/reliability?weeks=${weeks}`;

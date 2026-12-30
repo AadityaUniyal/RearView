@@ -3,20 +3,18 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, cities as loadCities, reliability, stopRoutes, type City } from "../lib/api";
-import { formatWait, hourRange, type Reliability } from "../lib/reliability";
+import { ApiError, cities as loadCities, stopRoutes, stopWaits, type City } from "../lib/api";
+import { formatWait, hourRange } from "../lib/reliability";
 import {
-  arrivalQuery, cityClock, clockTime, dayTypeOf, inBatches, parseArrival, waitLines, type Arrival, type DayType,
-  type StopRoutes,
+  arrivalQuery, cityClock, clockTime, dayTypeOf, parseArrival, type Arrival, type DayType, type StopRoutes,
+  type StopWaits,
 } from "../lib/stop";
 import SaveStopButton from "./SaveStopButton";
 
 /** How many weeks back the usual wait is taken from. */
 const WEEKS = 4;
-/** How many routes' figures are asked for at once, so a busy stop does not flood a slow connection. */
-const AT_ONCE = 4;
-
-type Figures = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; view: Reliability };
+/** The server's waits for one hour and day type; a new hour or day type asks again, a new minute does not. */
+type Waits = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; waits: StopWaits };
 
 type State =
   | { kind: "loading" }
@@ -31,7 +29,7 @@ type State =
  */
 export default function StopView({ city: slug, stopId }: { city: string; stopId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [figures, setFigures] = useState<Record<string, Figures>>({});
+  const [waits, setWaits] = useState<Waits>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const router = useRouter();
   const pathname = usePathname();
@@ -45,7 +43,6 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
     const abort = new AbortController();
     const signal = abort.signal;
     setState({ kind: "loading" });
-    setFigures({});
     Promise.all([loadCities({ signal }), stopRoutes(slug, stopId, { signal })])
       .then(([list, stop]) => {
         const city = list.find((c) => c.slug === slug);
@@ -54,18 +51,6 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
           return;
         }
         setState({ kind: "ready", city, stop });
-        setFigures(Object.fromEntries(stop.routes.map((r) => [r.id, { kind: "loading" } as Figures])));
-        void inBatches(stop.routes, AT_ONCE, async (route) => {
-          let next: Figures;
-          try {
-            next = { kind: "ready", view: await reliability(slug, route.id, stopId, WEEKS, { signal }) };
-          } catch {
-            next = { kind: "failed" };
-          }
-          if (!signal.aborted) {
-            setFigures((all) => ({ ...all, [route.id]: next }));
-          }
-        });
       })
       .catch((e: unknown) => {
         if (signal.aborted) {
@@ -87,7 +72,31 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
   }, [router, pathname]);
   const cityHref = `/city/${encodeURIComponent(slug)}`;
 
-  if (state.kind !== "ready") {
+  const zone = state.kind === "ready" ? state.city.timezone : null;
+  const asked = pending ? pending.arrival : parseArrival(search.get("at"), search.get("day"));
+  const now = zone ? cityClock(Date.now(), zone) : null;
+  const arrival: Arrival | null = asked
+    ?? (now ? { hour: now.hour, minute: now.minute, dayType: dayTypeOf(now.weekday) } : null);
+  const hour = arrival?.hour ?? null;
+  const dayType = arrival?.dayType ?? null;
+
+  useEffect(() => {
+    if (hour === null || dayType === null) {
+      return;
+    }
+    const abort = new AbortController();
+    setWaits({ kind: "loading" });
+    stopWaits(slug, stopId, hour, dayType, WEEKS, { signal: abort.signal })
+      .then((answer) => setWaits({ kind: "ready", waits: answer }))
+      .catch(() => {
+        if (!abort.signal.aborted) {
+          setWaits({ kind: "failed" });
+        }
+      });
+    return () => abort.abort();
+  }, [slug, stopId, hour, dayType, attempt]);
+
+  if (state.kind !== "ready" || arrival === null) {
     return (
       <article className="doc" aria-live="polite">
         <Link href={state.kind === "missing" && state.what === "city" ? "/" : cityHref} className="back">
@@ -117,9 +126,6 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
   }
 
   const { city, stop } = state;
-  const asked = pending ? pending.arrival : parseArrival(search.get("at"), search.get("day"));
-  const now = cityClock(Date.now(), city.timezone);
-  const arrival: Arrival = asked ?? { hour: now.hour, minute: now.minute, dayType: dayTypeOf(now.weekday) };
   const setTime = (value: string) => {
     const picked = parseArrival(value, arrival.dayType);
     if (picked) {
@@ -159,16 +165,13 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
       </p>
       <ul className="choices stop-routes">
         {stop.routes.map((route) => {
-          const entry = figures[route.id] ?? { kind: "loading" };
           const href = `${cityHref}/route/${encodeURIComponent(route.id)}?stop=${encodeURIComponent(stop.stop.id)}`;
-          const rows: { key: string; heading: string; wait: string }[] = entry.kind === "ready"
-            ? (() => {
-              const lines = waitLines(route, entry.view, arrival.hour, arrival.dayType);
-              return (lines.length > 0 ? lines : [{ directionId: null, headsign: "", wait: null }]).map((l) => ({
-                key: String(l.directionId), heading: l.headsign,
-                wait: l.wait ? `usually ${formatWait(l.wait.seconds)}` : "not measured yet" }));
-            })()
-            : [{ key: "x", heading: "", wait: entry.kind === "loading" ? "loading…" : "could not be loaded" }];
+          const lines = waits.kind === "ready" ? waits.waits.routes.find((r) => r.id === route.id)?.lines ?? [] : [];
+          const rows: { key: string; heading: string; wait: string }[] = waits.kind === "ready"
+            ? (lines.length > 0 ? lines : [null]).map((l) => ({ key: String(l?.directionId), heading: l?.headsign ?? "",
+              wait: l && l.averageWaitSeconds !== null ? `usually ${formatWait(l.averageWaitSeconds)}`
+                : "not measured yet" }))
+            : [{ key: "x", heading: "", wait: waits.kind === "loading" ? "loading…" : "could not be loaded" }];
           return rows.map((row) => (
             <li key={`${route.id}-${row.key}`}>
               <Link href={href}>
