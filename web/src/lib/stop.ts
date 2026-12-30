@@ -86,3 +86,19 @@ export function arrivalQuery(arrival: Arrival): string {
 export function clockTime(arrival: Arrival): string {
   return `${String(arrival.hour).padStart(2, "0")}:${String(arrival.minute).padStart(2, "0")}`;
 }
+
+/** The line at a stop with the shortest usual wait, which is the bus to catch if any will do. */
+export type Soonest = { routeName: string; headsign: string; averageWaitSeconds: number };
+
+/** The shortest usual wait among every route and direction at the stop; null when none was measured. */
+export function soonest(waits: StopWaits): Soonest | null {
+  let best: Soonest | null = null;
+  for (const route of waits.routes) {
+    for (const line of route.lines) {
+      if (line.averageWaitSeconds !== null && (best === null || line.averageWaitSeconds < best.averageWaitSeconds)) {
+        best = { routeName: route.name, headsign: line.headsign, averageWaitSeconds: line.averageWaitSeconds };
+      }
+    }
+  }
+  return best;
+}

@@ -973,3 +973,8 @@ button {
   background: var(--ink);
   border-color: var(--ink);
 }
+
+/* Saved stops on the home page, set apart from the city list below them. */
+.my-stops {
+  margin-bottom: 20px;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrivalQuery, cityClock, clockTime, dayTypeOf, parseArrival } from "./stop";
+import { arrivalQuery, cityClock, clockTime, dayTypeOf, parseArrival, soonest, type StopWaits } from "./stop";
 
 describe("dayTypeOf", () => {
   it("puts Saturday and Sunday in the weekend", () => {
@@ -36,5 +36,24 @@ describe("parseArrival and arrivalQuery", () => {
 
   it("shows the time as a clock does", () => {
     expect(clockTime({ hour: 8, minute: 5, dayType: "weekday" })).toBe("08:05");
+  });
+});
+
+describe("soonest", () => {
+  const line = (headsign: string, averageWaitSeconds: number | null) => ({ directionId: 0, headsign,
+    averageWaitSeconds, hours: 4, arrivals: 10 });
+  const waits = (routes: StopWaits["routes"]): StopWaits => ({ city: "delhi", stopId: "s", timezone: "Asia/Kolkata",
+    hour: 8, day: "weekday", weeks: 4, from: null, to: null, routes });
+
+  it("picks the shortest usual wait of any route and direction", () => {
+    expect(soonest(waits([
+      { id: "a", name: "534", lines: [line("To Mehrauli", 900), line("To ISBT", null)] },
+      { id: "b", name: "620", lines: [line("To Saket", 300)] }]))).toEqual({ routeName: "620", headsign: "To Saket",
+      averageWaitSeconds: 300 });
+  });
+
+  it("is null when nothing was measured", () => {
+    expect(soonest(waits([{ id: "a", name: "534", lines: [line("To Mehrauli", null)] }]))).toBeNull();
+    expect(soonest(waits([]))).toBeNull();
   });
 });
