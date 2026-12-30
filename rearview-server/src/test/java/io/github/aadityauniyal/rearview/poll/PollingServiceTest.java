@@ -96,9 +96,14 @@ class PollingServiceTest {
             Thread.sleep(50);
             int atStop = stoppedFetches.get();
             int otherAtStop = otherFetches.get();
-            Thread.sleep(200);
+            // Not a fixed pause, which a busy machine can sleep through without a poll: wait until the other feed has
+            // been polled a few more times, so the stopped one had as many chances to be polled again.
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (otherFetches.get() < otherAtStop + 3 && System.nanoTime() < until) {
+                Thread.sleep(5);
+            }
+            assertTrue(otherFetches.get() >= otherAtStop + 3, "the other feed is still polled");
             assertEquals(atStop, stoppedFetches.get(), "no poll after the stop");
-            assertTrue(otherFetches.get() > otherAtStop, "the other feed is still polled");
             assertEquals(1, service.pollers().size());
         }
     }
