@@ -127,9 +127,14 @@ jobs:
         if: failure()
         run: tail -n 100 server.log web.log
 
-  # The container images deployment uses: both must build, start, report healthy and answer through the web app.
+  # The container images deployment uses: both must build, start, report healthy and answer through the web app,
+  # on x86 and on ARM, as the server RearView is deployed on is an ARM machine (docs/DEPLOY.md).
   images:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
