@@ -1057,3 +1057,34 @@ button {
   font: inherit;
   cursor: pointer;
 }
+
+/* A new release waiting: a bar across the foot of the screen, above the map and its controls. */
+.update {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 8px 8px 8px 16px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.25);
+  font-size: 0.92rem;
+}
+
+.update button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

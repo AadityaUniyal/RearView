@@ -61,6 +61,11 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// A new release waits behind open pages until a reader asks for it (AppWorker's "Reload").
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {

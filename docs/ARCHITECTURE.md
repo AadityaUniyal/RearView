@@ -503,6 +503,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   GET, and Next.js's soft-navigation data. The admin area (`/admin`, `/api/admin`) is never read from or written
   to a cache, matched on the decoded, lower-case path so `/%61dmin` is caught too; a test loads `sw.js` in a
   sandbox and checks this. A new release's worker clears the last release's caches when it takes over.
+- **Updates:** the first visit after a release installs its worker, which then waits, so a page already open
+  keeps the files and caches it started with. While one waits, a bar at the foot of the screen says a new version
+  is ready; its Reload button tells the waiting worker to take over (`SKIP_WAITING`) and reloads that tab once it
+  has. Nothing changes until it is pressed, or until every page of the old release is closed.
 - **Offline page:** `/offline`, built ahead and kept by the worker when it installs, with every `/_next/static`
   file its HTML names. With no signal, a page that was never kept gets this page instead: it says so and still
   lists My stops with their last figures, as those live in the browser.
