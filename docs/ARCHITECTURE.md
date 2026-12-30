@@ -480,6 +480,9 @@ before each build, because bundlers move MapLibre's module away from the worker 
   the server; clearing the browser's data forgets them. A browser that will not store anything still works,
   without keeping the list. The home page lists them above the cities, each with the shortest usual wait of
   any route there at this hour of a weekday or a weekend on its city's clocks: one `/waits` request per stop.
+  Each answer is kept beside the saved stops (`rearview.stopFigures`, only for stops still saved), so when a
+  figure cannot be fetched, or the list of cities cannot be loaded at all, the last one is shown with the hour it
+  is for and when it was fetched ("5 min for 101 at 17:00 on a weekday, as of 30 Dec, 17:08").
 - **Phones:** at 560 pixels wide or less, a page is one column that scrolls as a whole: the map takes the top
   42% of the screen and the panel follows it, instead of floating over the map and hiding half of it. The map
   then fits a route or a city with an even margin, as nothing covers it. Wherever the screen is that narrow or is

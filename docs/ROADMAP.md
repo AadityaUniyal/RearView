@@ -192,7 +192,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 - [x] Web app manifest with name, colours and start page
 - [x] App icons, including a maskable icon
 - [x] Service worker that serves the app's pages and assets from cache, and never caches the admin area
-- [ ] Saved stops' figures cached for offline use, with the time they were fetched shown
+- [x] Saved stops' figures cached for offline use, with the time they were fetched shown
 - [ ] Offline page for anything not in the cache
 - [ ] Install button on Android, and "Add to Home Screen" instructions for iPhone
 - [ ] A new version is offered on the next visit, without breaking a page already open

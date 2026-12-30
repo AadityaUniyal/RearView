@@ -100,6 +100,10 @@ export default function CityPicker() {
             </button>
           </div>
         )}
+        {state.kind === "failed" && (
+          // With no signal the saved stops still show their last figures.
+          <MyStops cities={null} />
+        )}
         {state.kind === "ready" && state.cities.length === 0 && (
           <p className="muted">No city yet. Each city appears once an admin adds its bus feed.</p>
         )}
