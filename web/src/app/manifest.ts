@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { APP_ICONS, iconPath } from "../lib/appIcons";
 
 /**
  * What a phone needs to install RearView as an app: its name, the page it opens on, and the colours of its
@@ -22,5 +23,11 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#f7f6f2",
     theme_color: "#14213d",
     categories: ["travel", "navigation"],
+    icons: APP_ICONS.map((icon) => ({
+      src: iconPath(icon),
+      sizes: `${icon.size}x${icon.size}`,
+      type: "image/png",
+      purpose: icon.purpose,
+    })),
   };
 }

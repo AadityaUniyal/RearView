@@ -190,7 +190,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 ## Phase 12: Installable app
 
 - [x] Web app manifest with name, colours and start page
-- [ ] App icons, including a maskable icon
+- [x] App icons, including a maskable icon
 - [ ] Service worker that serves the app's pages and assets from cache, and never caches the admin area
 - [ ] Saved stops' figures cached for offline use, with the time they were fetched shown
 - [ ] Offline page for anything not in the cache

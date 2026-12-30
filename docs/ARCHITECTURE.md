@@ -488,6 +488,11 @@ before each build, because bundlers move MapLibre's module away from the worker 
 - **Installing:** `src/app/manifest.ts` is served as `/manifest.webmanifest` and linked from every page. It
   opens the home page full screen (`standalone`), and its title-bar and splash colours are the header's ink and
   the page's paper, which a test reads from `globals.css` so the two cannot drift apart.
+- **Icons:** the mark is a route as the map draws it, a line through three stops with the brand's orange dot in
+  the middle. It is drawn with `next/og` at build time, so no image files are kept: `/icons/icon-192.png` and
+  `/icons/icon-512.png` (rounded), `/icons/maskable-512.png` (full bleed, the whole mark inside the central circle
+  80% wide that Android may cut it to, which a test checks), and Next.js's `/icon` for the browser tab and
+  `/apple-icon` for the iPhone home screen (square, as iOS rounds it itself).
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for
