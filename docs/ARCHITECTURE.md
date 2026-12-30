@@ -465,6 +465,11 @@ before each build, because bundlers move MapLibre's module away from the worker 
   and stop go in the address (`?way=1&stop=...`) so a view can be shared. Route and stop ids go in paths encoded,
   and the server lets an encoded slash through (`534%2FA`) so an id holding one stays one id; Spring matches and
   decodes paths segment by segment, so this cannot join or split a path around the admin guard, which a test checks.
+- **Stop:** `/city/{city}/stop/{stop}`, with no map, so it loads quickly on a slow connection. It lists every
+  route that calls at the stop, one line per direction, with the usual wait in the current hour of a weekday or
+  of a weekend on the city's clocks. The usual wait averages that hour's figures over the matching days, each
+  day counted as many times as it has hours measured. Each route's figures are fetched four at a time, and a
+  line links to the route's heatmap at this stop.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for

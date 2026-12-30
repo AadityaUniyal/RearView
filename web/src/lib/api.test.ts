@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, cities, errorMessage, fromSegment, getJson, segment } from "./api";
+import { ApiError, cities, errorMessage, fromSegment, getJson, segment, stopRoutes } from "./api";
 
 function answering(status: number, body: unknown): typeof fetch {
   return (async () => new Response(body === undefined ? "not json" : JSON.stringify(body), { status })) as typeof fetch;
@@ -51,6 +51,19 @@ describe("cities", () => {
   it("unwraps the list", async () => {
     const list = await cities({}, answering(200, { cities: [{ slug: "pune" }] }));
     expect(list.map((c) => c.slug)).toEqual(["pune"]);
+  });
+});
+
+describe("stopRoutes", () => {
+  it("asks for the stop's routes with each id in its own segment", async () => {
+    let asked = "";
+    const spy = (async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({ city: "delhi", stop: { id: "a/b" }, routes: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const answer = await stopRoutes("delhi", "a/b", {}, spy);
+    expect(asked).toBe("/api/cities/delhi/stops/a%2Fb/routes");
+    expect(answer.routes).toEqual([]);
   });
 });
 

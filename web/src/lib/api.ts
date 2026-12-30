@@ -104,6 +104,12 @@ export function fromSegment(value: string): string {
   }
 }
 
+/** The stop, and every route that calls there with the directions it heads in. */
+export async function stopRoutes(city: string, stop: string, init?: RequestInit, fetchImpl?: typeof fetch):
+    Promise<import("./stop").StopRoutes> {
+  return getJson(`/api/cities/${segment(city)}/stops/${segment(stop)}/routes`, init, fetchImpl);
+}
+
 export async function reliability(city: string, route: string, stop: string, weeks: number, init?: RequestInit,
     fetchImpl?: typeof fetch): Promise<import("./reliability").Reliability> {
   const path = `/api/cities/${segment(city)}/routes/${segment(route)}/stops/${segment(stop)}/reliability?weeks=${weeks}`;
