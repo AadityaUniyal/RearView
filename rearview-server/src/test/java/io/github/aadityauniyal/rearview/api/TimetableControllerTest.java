@@ -129,6 +129,51 @@ class TimetableControllerTest {
     }
 
     @Test
+    void listsTheRoutesAtAStopWithTheDirectionsThatCallThere() {
+        Api.Answer answer = api.get("/api/cities/test-city/stops/S3/routes");
+        assertEquals(200, answer.status(), answer.body());
+        JsonNode body = answer.json();
+        assertEquals("S3", body.get("stop").get("id").asString());
+        assertEquals("Stop 3", body.get("stop").get("name").asString());
+        JsonNode routes = body.get("routes");
+        assertEquals(List.of("R2", "R10"), ids(routes), "in the order people read route names");
+        JsonNode two = routes.get(0);
+        assertEquals("2", two.get("name").asString());
+        assertEquals(2, two.get("headings").size());
+        assertEquals(0, two.get("headings").get(0).get("directionId").asInt());
+        assertEquals("To S3", two.get("headings").get(0).get("headsign").asString());
+        assertTrue(two.get("headings").get(1).get("directionId").isNull());
+        assertEquals("Loop", routes.get(1).get("headings").get(0).get("headsign").asString());
+    }
+
+    @Test
+    void aStopOnlyShortWorkingsCallAtListsItsRouteWithNoHeadings() {
+        StaticGtfs old = timetable.get();
+        Map<String, Stop> stops = new HashMap<>(old.stops());
+        stops.put("S4", new Stop("S4", "Stop 4", 28.604, 77.2));
+        Map<String, Trip> trips = new HashMap<>(old.trips());
+        Map<String, List<StopTime>> times = new HashMap<>(old.stopTimes());
+        add(trips, times, new Trip("2-e", "R2", "D", 0, "To S4"), "S1", "S4");
+        timetable.set(new StaticGtfs(old.routes(), stops, trips, times, Map.of()));
+        JsonNode routes = api.get("/api/cities/test-city/stops/S4/routes").json().get("routes");
+        assertEquals(List.of("R2"), ids(routes));
+        assertEquals(0, routes.get(0).get("headings").size());
+    }
+
+    @Test
+    void unknownAndUnusedStopsAreNotFound() {
+        Api.Answer unknown = api.get("/api/cities/test-city/stops/S99/routes");
+        assertEquals(404, unknown.status());
+        assertEquals("no such stop", unknown.json().get("error").asString());
+        StaticGtfs old = timetable.get();
+        Map<String, Stop> stops = new HashMap<>(old.stops());
+        stops.put("DEPOT", new Stop("DEPOT", "Depot", 28.7, 77.3));
+        timetable.set(new StaticGtfs(old.routes(), stops, old.trips(), old.stopTimes(), Map.of()));
+        assertEquals(404, api.get("/api/cities/test-city/stops/DEPOT/routes").status(), "no trip calls there");
+        assertEquals(404, api.get("/api/cities/atlantis/stops/S1/routes").status());
+    }
+
+    @Test
     void stopSearchLeavesOutStopsNoTripUses() {
         StaticGtfs old = timetable.get();
         Map<String, Stop> stops = new HashMap<>(old.stops());

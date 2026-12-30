@@ -136,6 +136,11 @@ public final class TimetableIndex {
         return stopSearch;
     }
 
+    /** The routes some trip of which calls at a stop, in {@link #routes()} order; empty for a stop none use. */
+    public List<Route> routesAt(String stopId) {
+        return routes.stream().filter(r -> serves(r.id(), stopId)).toList();
+    }
+
     /** Whether any trip of a route calls at a stop, in any direction or pattern. */
     public boolean serves(String routeId, String stopId) {
         return stopsOnRoute.getOrDefault(routeId, Set.of()).contains(stopId);

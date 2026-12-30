@@ -176,7 +176,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 [APP.md](APP.md).
 
 - [x] Stops endpoint for a whole city, with search by stop name
-- [ ] Endpoint for the routes that serve a stop
+- [x] Endpoint for the routes that serve a stop
 - [ ] Stop search box on the city page
 - [ ] Stop page: every route at the stop, with the usual wait for a chosen arrival time and weekday or weekend
 - [ ] "If I arrive at" time picker on the stop page, kept in the page's URL so a link can be shared
