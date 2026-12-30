@@ -469,8 +469,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   pauses it asks the server's stop search, cancelling any search still in flight, and lists the best 8 stops,
   each linking to its stop page.
 - **Stop:** `/city/{city}/stop/{stop}`, with no map, so it loads quickly on a slow connection. It lists every
-  route that calls at the stop, one line per direction, with the usual wait in the current hour of a weekday or
-  of a weekend on the city's clocks. The usual wait averages that hour's figures over the matching days, each
+  route that calls at the stop, one line per direction, with the usual wait for an arrival time and a weekday or
+  weekend. The choice is kept in the address (`?at=08:40&day=weekday`), so a shared link asks the same
+  question; with none there, the page asks about now on the city's clocks, and changing it fetches nothing
+  new. The usual wait averages that hour's figures over the matching days, each
   day counted as many times as it has hours measured. Each route's figures are fetched four at a time, and a
   line links to the route's heatmap at this stop.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the

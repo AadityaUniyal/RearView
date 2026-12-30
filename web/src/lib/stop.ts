@@ -88,3 +88,29 @@ export async function inBatches<T, R>(items: T[], size: number, task: (item: T) 
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
   return results;
 }
+
+/** When the commuter means to arrive: a time on the city's clocks, on a weekday or at a weekend. */
+export type Arrival = { hour: number; minute: number; dayType: DayType };
+
+/**
+ * The arrival a stop page's address asks for, from {@code ?at=08:40&day=weekday}; null when it asks for none or
+ * for one that cannot be, so the page falls back to now.
+ */
+export function parseArrival(at: string | null, day: string | null): Arrival | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(at ?? "");
+  if (!match || (day !== "weekday" && day !== "weekend")) {
+    return null;
+  }
+  return { hour: Number(match[1]), minute: Number(match[2]), dayType: day };
+}
+
+/** The address query for an arrival, the inverse of {@link parseArrival}. */
+export function arrivalQuery(arrival: Arrival): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return new URLSearchParams({ at: `${pad(arrival.hour)}:${pad(arrival.minute)}`, day: arrival.dayType }).toString();
+}
+
+/** "08:40" as a person reads it on the stop page. */
+export function clockTime(arrival: Arrival): string {
+  return `${String(arrival.hour).padStart(2, "0")}:${String(arrival.minute).padStart(2, "0")}`;
+}

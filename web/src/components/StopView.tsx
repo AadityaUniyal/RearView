@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, cities as loadCities, reliability, stopRoutes, type City } from "../lib/api";
-import { formatWait, hourRange } from "../lib/reliability";
-import { cityClock, dayTypeOf, inBatches, waitLines, type StopRoutes, type WaitLine } from "../lib/stop";
+import { formatWait, hourRange, type Reliability } from "../lib/reliability";
+import {
+  arrivalQuery, cityClock, clockTime, dayTypeOf, inBatches, parseArrival, waitLines, type Arrival, type DayType,
+  type StopRoutes,
+} from "../lib/stop";
 
 /** How many weeks back the usual wait is taken from. */
 const WEEKS = 4;
 /** How many routes' figures are asked for at once, so a busy stop does not flood a slow connection. */
 const AT_ONCE = 4;
 
-type Lines = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; lines: WaitLine[] };
+type Figures = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; view: Reliability };
 
 type State =
   | { kind: "loading" }
@@ -19,17 +23,28 @@ type State =
   | { kind: "missing"; what: "city" | "stop" }
   | { kind: "ready"; city: City; stop: StopRoutes };
 
-/** One stop: every route that calls there, and how long people usually wait for it at this time of day. */
+/**
+ * One stop: every route that calls there, and how long people usually wait for it when they arrive at a chosen
+ * time. The time and day type live in the address, so a link to the page asks the same question; with none
+ * there, the page asks about now.
+ */
 export default function StopView({ city: slug, stopId }: { city: string; stopId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [lines, setLines] = useState<Record<string, Lines>>({});
+  const [figures, setFigures] = useState<Record<string, Figures>>({});
   const [attempt, setAttempt] = useState(0);
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  // A choice not yet in the address: router.replace lands a moment later, and a second change made before then
+  // must build on the first, not on what the address still says. Null inside means "now".
+  const [pending, setPending] = useState<{ arrival: Arrival | null } | null>(null);
+  useEffect(() => setPending(null), [search]);
 
   useEffect(() => {
     const abort = new AbortController();
     const signal = abort.signal;
     setState({ kind: "loading" });
-    setLines({});
+    setFigures({});
     Promise.all([loadCities({ signal }), stopRoutes(slug, stopId, { signal })])
       .then(([list, stop]) => {
         const city = list.find((c) => c.slug === slug);
@@ -38,18 +53,16 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
           return;
         }
         setState({ kind: "ready", city, stop });
-        const now = cityClock(Date.now(), city.timezone);
-        setLines(Object.fromEntries(stop.routes.map((r) => [r.id, { kind: "loading" } as Lines])));
+        setFigures(Object.fromEntries(stop.routes.map((r) => [r.id, { kind: "loading" } as Figures])));
         void inBatches(stop.routes, AT_ONCE, async (route) => {
-          let next: Lines;
+          let next: Figures;
           try {
-            const view = await reliability(slug, route.id, stopId, WEEKS, { signal });
-            next = { kind: "ready", lines: waitLines(route, view, now.hour, dayTypeOf(now.weekday)) };
+            next = { kind: "ready", view: await reliability(slug, route.id, stopId, WEEKS, { signal }) };
           } catch {
             next = { kind: "failed" };
           }
           if (!signal.aborted) {
-            setLines((all) => ({ ...all, [route.id]: next }));
+            setFigures((all) => ({ ...all, [route.id]: next }));
           }
         });
       })
@@ -67,6 +80,10 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
   }, [slug, stopId, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const choose = useCallback((next: Arrival | null) => {
+    setPending({ arrival: next });
+    router.replace(next ? `${pathname}?${arrivalQuery(next)}` : pathname, { scroll: false });
+  }, [router, pathname]);
   const cityHref = `/city/${encodeURIComponent(slug)}`;
 
   if (state.kind !== "ready") {
@@ -99,26 +116,56 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
   }
 
   const { city, stop } = state;
+  const asked = pending ? pending.arrival : parseArrival(search.get("at"), search.get("day"));
   const now = cityClock(Date.now(), city.timezone);
-  const dayType = dayTypeOf(now.weekday);
+  const arrival: Arrival = asked ?? { hour: now.hour, minute: now.minute, dayType: dayTypeOf(now.weekday) };
+  const setTime = (value: string) => {
+    const picked = parseArrival(value, arrival.dayType);
+    if (picked) {
+      choose(picked);
+    }
+  };
+  const setDay = (dayType: DayType) => choose({ ...arrival, dayType });
+
   return (
     <article className="doc" aria-live="polite">
       <Link href={cityHref} className="back">
         {city.name}
       </Link>
       <h1>{stop.stop.name}</h1>
+      <form className="arrival" onSubmit={(e) => e.preventDefault()}>
+        <label>
+          <span>If I arrive at</span>
+          <input type="time" step={300} value={clockTime(arrival)} onChange={(e) => setTime(e.target.value)} />
+        </label>
+        <div className="toggle" role="group" aria-label="Which days">
+          {(["weekday", "weekend"] as const).map((d) => (
+            <button key={d} type="button" aria-pressed={arrival.dayType === d} onClick={() => setDay(d)}>
+              {d === "weekday" ? "Weekday" : "Weekend"}
+            </button>
+          ))}
+        </div>
+        {asked && (
+          <button type="button" className="link-button" onClick={() => choose(null)}>
+            Now
+          </button>
+        )}
+      </form>
       <p className="lead">
-        How long people usually wait here between {hourRange(now.hour)} on a {dayType}, from up to {WEEKS} weeks of records.
-        These are past waits, not live arrivals.
+        How long people usually waited here between {hourRange(arrival.hour)} on a {arrival.dayType}, from up to
+        {" "}{WEEKS} weeks of records. These are past waits, not live arrivals.
       </p>
       <ul className="choices stop-routes">
         {stop.routes.map((route) => {
-          const entry = lines[route.id] ?? { kind: "loading" };
+          const entry = figures[route.id] ?? { kind: "loading" };
           const href = `${cityHref}/route/${encodeURIComponent(route.id)}?stop=${encodeURIComponent(stop.stop.id)}`;
           const rows: { key: string; heading: string; wait: string }[] = entry.kind === "ready"
-            ? (entry.lines.length > 0 ? entry.lines : [{ directionId: null, headsign: "", wait: null }]).map((l) => ({
-              key: String(l.directionId), heading: l.headsign, wait: l.wait ? `usually ${formatWait(l.wait.seconds)}`
-                : "not measured yet" }))
+            ? (() => {
+              const lines = waitLines(route, entry.view, arrival.hour, arrival.dayType);
+              return (lines.length > 0 ? lines : [{ directionId: null, headsign: "", wait: null }]).map((l) => ({
+                key: String(l.directionId), heading: l.headsign,
+                wait: l.wait ? `usually ${formatWait(l.wait.seconds)}` : "not measured yet" }));
+            })()
             : [{ key: "x", heading: "", wait: entry.kind === "loading" ? "loading…" : "could not be loaded" }];
           return rows.map((row) => (
             <li key={`${route.id}-${row.key}`}>
@@ -140,7 +187,7 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
         })}
       </ul>
       <p className="muted small">
-        Hours are {city.timezone.replace(/_/g, " ")} time. Choose a route to see every hour of the week.
+        Times are {city.timezone.replace(/_/g, " ")} time. Choose a route to see every hour of the week.
       </p>
     </article>
   );

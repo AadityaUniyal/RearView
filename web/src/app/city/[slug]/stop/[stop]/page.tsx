@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import StopView from "../../../../../components/StopView";
 import { fromSegment, segment } from "../../../../../lib/api";
 import type { StopRoutes } from "../../../../../lib/stop";
@@ -16,5 +17,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function StopPage({ params }: Props) {
   const { slug, stop } = await params;
-  return <StopView city={fromSegment(slug)} stopId={fromSegment(stop)} />;
+  // The arrival time and day live in the address, which the page reads in the browser.
+  return (
+    <Suspense>
+      <StopView city={fromSegment(slug)} stopId={fromSegment(stop)} />
+    </Suspense>
+  );
 }

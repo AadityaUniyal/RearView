@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cell, Reliability, Weekday } from "./reliability";
-import { cityClock, dayTypeOf, inBatches, usualWait, waitLines, type StopRoute } from "./stop";
+import { arrivalQuery, cityClock, clockTime, dayTypeOf, inBatches, parseArrival, usualWait, waitLines,
+  type StopRoute } from "./stop";
 
 function cell(weekday: Weekday, hour: number, averageWaitSeconds: number | null, hours = 4): Cell {
   return { weekday, hour, hours, arrivals: 10, averageWaitSeconds, scheduledWaitSeconds: null,
@@ -73,5 +74,25 @@ describe("inBatches", () => {
 
   it("copes with nothing to do", async () => {
     expect(await inBatches([], 4, async (n: number) => n)).toEqual([]);
+  });
+});
+
+describe("parseArrival and arrivalQuery", () => {
+  it("read and write the arrival in the address", () => {
+    expect(parseArrival("08:40", "weekday")).toEqual({ hour: 8, minute: 40, dayType: "weekday" });
+    expect(arrivalQuery({ hour: 8, minute: 5, dayType: "weekend" })).toBe("at=08%3A05&day=weekend");
+    const back = new URLSearchParams(arrivalQuery({ hour: 23, minute: 59, dayType: "weekday" }));
+    expect(parseArrival(back.get("at"), back.get("day"))).toEqual({ hour: 23, minute: 59, dayType: "weekday" });
+  });
+
+  it("refuses an arrival that cannot be, so the page uses now", () => {
+    for (const [at, day] of [[null, null], ["24:00", "weekday"], ["8:40", "weekday"], ["08:60", "weekday"],
+      ["08:40", "holiday"], ["08:40", null], ["08:40x", "weekday"]] as const) {
+      expect(parseArrival(at, day)).toBeNull();
+    }
+  });
+
+  it("shows the time as a clock does", () => {
+    expect(clockTime({ hour: 8, minute: 5, dayType: "weekday" })).toBe("08:05");
   });
 });

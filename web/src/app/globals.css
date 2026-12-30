@@ -931,3 +931,26 @@ button {
 .credit p {
   margin: 0 0 4px;
 }
+
+/* The stop page's question: a time, weekday or weekend, and a way back to now. */
+.arrival {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.arrival label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arrival input[type="time"] {
+  min-height: 44px;
+  padding: 4px 8px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
