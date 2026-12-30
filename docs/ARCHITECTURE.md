@@ -493,6 +493,13 @@ before each build, because bundlers move MapLibre's module away from the worker 
   `/icons/icon-512.png` (rounded), `/icons/maskable-512.png` (full bleed, the whole mark inside the central circle
   80% wide that Android may cut it to, which a test checks), and Next.js's `/icon` for the browser tab and
   `/apple-icon` for the iPhone home screen (square, as iOS rounds it itself).
+- **Service worker:** `public/sw.js`, registered only in a production build as `/sw.js?v=<build>`, the version
+  set once per build in `next.config.ts` (or by `RV_VERSION`). Build files under `/_next/static`, icons and the
+  map's worker come from the cache once fetched; pages come from the network and are kept for when there is
+  none. Everything else goes to the network untouched: the API, other sites such as map tiles, anything but a
+  GET, and Next.js's soft-navigation data. The admin area (`/admin`, `/api/admin`) is never read from or written
+  to a cache, matched on the decoded, lower-case path so `/%61dmin` is caught too; a test loads `sw.js` in a
+  sandbox and checks this. A new release's worker clears the last release's caches when it takes over.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for
