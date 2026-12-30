@@ -90,13 +90,8 @@ public class TimetableController {
         }
         List<StopRouteView> views = new ArrayList<>();
         for (Route route : routes) {
-            List<HeadingView> headings = new ArrayList<>();
-            for (TimetableIndex.Direction direction : index.directions(route.id()).orElseThrow()) {
-                if (direction.stopIds().contains(stopId)) {
-                    headings.add(new HeadingView(direction.directionId() < 0 ? null : direction.directionId(),
-                            direction.headsign()));
-                }
-            }
+            List<HeadingView> headings = index.headings(route.id(), stopId).stream()
+                    .map(d -> new HeadingView(d.directionId() < 0 ? null : d.directionId(), d.headsign())).toList();
             views.add(new StopRouteView(route.id(), route.displayName(), route.shortName(), route.longName(),
                     route.type(), headings));
         }

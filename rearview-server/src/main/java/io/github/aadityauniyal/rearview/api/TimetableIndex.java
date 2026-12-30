@@ -141,6 +141,15 @@ public final class TimetableIndex {
         return routes.stream().filter(r -> serves(r.id(), stopId)).toList();
     }
 
+    /**
+     * The directions of a route whose commonest stop pattern calls at a stop, in {@link #directions} order; empty
+     * when only short workings or other uncommon trips call there, or for an unknown route.
+     */
+    public List<Direction> headings(String routeId, String stopId) {
+        return directions.getOrDefault(routeId, List.of()).stream().filter(d -> d.stopIds().contains(stopId))
+                .toList();
+    }
+
     /** Whether any trip of a route calls at a stop, in any direction or pattern. */
     public boolean serves(String routeId, String stopId) {
         return stopsOnRoute.getOrDefault(routeId, Set.of()).contains(stopId);
