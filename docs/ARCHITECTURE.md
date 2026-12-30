@@ -513,6 +513,13 @@ before each build, because bundlers move MapLibre's module away from the worker 
 - **Offline page:** `/offline`, built ahead and kept by the worker when it installs, with every `/_next/static`
   file its HTML names. With no signal, a page that was never kept gets this page instead: it says so and still
   lists My stops with their last figures, as those live in the browser.
+- **Lighthouse:** a CI job serves the production build, with the server behind it on the simulated city, and
+  runs Lighthouse CI three times on the home page and a stop page with its mobile profile
+  (`web/lighthouserc.json`). The median run must score 95 or more for accessibility (both score 100 today). For
+  performance the plan's target is 90 (`docs/APP.md`), which neither page meets yet: the home page scores about
+  64, held back by MapLibre's script work on a slow phone (almost 4 seconds blocking the main thread), and the stop
+  page about 84. So CI fails below 50 and 75 respectively, which catches a page getting slower while the gap
+  stays in view for Phase 13's low-data mode and JavaScript budget.
 - **Install offer:** on the home page under My stops. Where the browser offers to install the app (Chrome on
   Android fires `beforeinstallprompt`), its banner is held back and an "Install RearView" button shown instead,
   used once. On an iPhone or iPad, which offer no such button, it gives Safari's Share → Add to Home Screen steps.

@@ -7,3 +7,6 @@ public/maplibre/
 
 # Written again by `next dev` on every start
 AGENTS.md
+
+# Lighthouse CI reports
+.lighthouseci/

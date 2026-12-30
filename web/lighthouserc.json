@@ -1,0 +1,30 @@
+{
+  "ci": {
+    "collect": {
+      "url": ["http://localhost:3000/", "http://localhost:3000/city/sim/stop/R1-S2"],
+      "numberOfRuns": 3
+    },
+    "assert": {
+      "assertMatrix": [
+        {
+          "matchingUrlPattern": "^https?://[^/]+/$",
+          "assertions": {
+            "categories:accessibility": ["error", { "minScore": 0.95, "aggregationMethod": "median-run" }],
+            "categories:performance": ["error", { "minScore": 0.5, "aggregationMethod": "median-run" }]
+          }
+        },
+        {
+          "matchingUrlPattern": "/stop/",
+          "assertions": {
+            "categories:accessibility": ["error", { "minScore": 0.95, "aggregationMethod": "median-run" }],
+            "categories:performance": ["error", { "minScore": 0.75, "aggregationMethod": "median-run" }]
+          }
+        }
+      ]
+    },
+    "upload": {
+      "target": "filesystem",
+      "outputDir": ".lighthouseci"
+    }
+  }
+}
