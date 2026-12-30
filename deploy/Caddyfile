@@ -1,0 +1,12 @@
+# HTTPS in front of the web app: Caddy obtains the site's certificate from Let's Encrypt and renews it on its own,
+# sends plain HTTP on to HTTPS, and passes every request on to the web app. Used by the "proxy" service in
+# compose.yaml; REARVIEW_DOMAIN comes from the .env file beside it. How to run it: docs/DEPLOY.md.
+{$REARVIEW_DOMAIN} {
+	encode zstd gzip
+
+	# Browsers keep to HTTPS for a year after their first visit. Not for subdomains: this name may be one of many
+	# under a shared domain, such as DuckDNS's.
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy web:3000
+}

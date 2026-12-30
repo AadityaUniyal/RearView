@@ -163,7 +163,7 @@ has feeds for.
 
 - [x] Container image and volume layout
 - [x] Security review of the admin sign-in and key storage
-- [ ] Both images build, start and answer on ARM as well as x86, checked in CI
+- [x] Both images build, start and answer on ARM as well as x86, checked in CI
 - [ ] HTTPS in front of the web app, with its certificate obtained and renewed on its own
 - [ ] A step-by-step guide to running RearView on an Oracle Cloud Always Free VM with a DuckDNS name
 - [ ] Deploy the server and web app

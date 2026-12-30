@@ -149,10 +149,20 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/admin/feeds)" = 401
           test -z "$(docker compose -p rearview-ci port server 8080 2>/dev/null | grep -v ':0$')"
 
+      # The HTTPS proxy, with Caddy's own local certificate for localhost instead of one from Let's Encrypt.
+      - name: Answer over HTTPS through the proxy
+        env:
+          REARVIEW_DOMAIN: localhost
+        run: |
+          docker compose -p rearview-ci --profile https up -d --wait --wait-timeout 60 proxy
+          curl -fsS -k --retry 10 --retry-all-errors --retry-delay 2 https://localhost/api/health
+          curl -fsS -k -o /dev/null -D - https://localhost/ | grep -i '^strict-transport-security: max-age=31536000'
+          curl -sS -o /dev/null -D - http://localhost/ | grep -i '^location: https://localhost/'
+
       - name: Show logs
         if: failure()
-        run: docker compose -p rearview-ci logs
+        run: docker compose -p rearview-ci --profile https logs
 
       - name: Stop
         if: always()
-        run: docker compose -p rearview-ci down -v
+        run: docker compose -p rearview-ci --profile https down -v
