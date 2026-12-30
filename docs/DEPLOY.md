@@ -94,6 +94,8 @@ web app on the loopback address.
    The log says when the certificate was obtained. The certificate and its account key are kept in the
    `rearview_caddy-data` volume, so restarts do not ask for a new one.
 
+[ORACLE.md](ORACLE.md) walks through all of this on an Oracle Cloud Always Free machine with a free DuckDNS name.
+
 CI starts the proxy with `REARVIEW_DOMAIN=localhost`, for which Caddy signs its own certificate, and checks that the
 API answers over HTTPS, HSTS is sent and plain HTTP is sent on to HTTPS.
 

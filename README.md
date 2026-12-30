@@ -287,7 +287,8 @@ unit tests and `npm run build` checks types and builds the app.
 - [Evaluation](docs/EVALUATION.md): how accurate arrivals and waits are, and how Sediment compares with RocksDB and Postgres
 - [Roadmap](docs/ROADMAP.md): every step, done and to do
 - [RearView as an app](docs/APP.md): the plan for an installable app, and how we will know it worked
-- [Running it with Docker](docs/DEPLOY.md): the containers, the data volume, backups and updates
+- [Running it with Docker](docs/DEPLOY.md): the containers, the data volume, HTTPS, backups and updates
+- [Running it on Oracle Cloud's free tier](docs/ORACLE.md): an Always Free Arm machine with a DuckDNS name, step by step
 - [Security](docs/SECURITY.md): what the review before deployment checked, fixed and left open
 - [Data, licences and the feed health report](docs/DATA.md)
 - [Development workflow](docs/WORKFLOW.md)
