@@ -104,6 +104,16 @@ export function fromSegment(value: string): string {
   }
 }
 
+/** Stops whose names match what was typed: how many matched, and the best {@code limit} of them. */
+export type StopMatches = { total: number; stops: Stop[] };
+
+export async function searchStops(city: string, query: string, limit: number, init?: RequestInit,
+    fetchImpl?: typeof fetch): Promise<StopMatches> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  const answer = await getJson<StopMatches>(`/api/cities/${segment(city)}/stops?${params}`, init, fetchImpl);
+  return { total: answer.total, stops: answer.stops };
+}
+
 /** The stop, and every route that calls there with the directions it heads in. */
 export async function stopRoutes(city: string, stop: string, init?: RequestInit, fetchImpl?: typeof fetch):
     Promise<import("./stop").StopRoutes> {

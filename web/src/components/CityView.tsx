@@ -9,6 +9,7 @@ import LiveLayer from "./LiveLayer";
 import CityCredit from "./CityCredit";
 import MapView from "./MapView";
 import RoutePicker from "./RoutePicker";
+import StopSearchBox from "./StopSearchBox";
 
 type State =
   | { kind: "loading" }
@@ -72,6 +73,7 @@ export default function CityView({ slug }: { slug: string }) {
               {routeCount(city.routes)} · hours in {city.timezone.replace(/_/g, " ")} time
             </p>
             <LiveLayer map={map} city={city.slug} routeId={null} zone={city.timezone} />
+            <StopSearchBox city={city.slug} />
             <RoutePicker city={city.slug} />
             <CityCredit publisher={city.publisher} licenceNote={city.licenceNote} />
           </>

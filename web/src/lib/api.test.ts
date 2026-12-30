@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, cities, errorMessage, fromSegment, getJson, segment, stopRoutes } from "./api";
+import { ApiError, cities, errorMessage, fromSegment, getJson, searchStops, segment, stopRoutes } from "./api";
 
 function answering(status: number, body: unknown): typeof fetch {
   return (async () => new Response(body === undefined ? "not json" : JSON.stringify(body), { status })) as typeof fetch;
@@ -64,6 +64,20 @@ describe("stopRoutes", () => {
     const answer = await stopRoutes("delhi", "a/b", {}, spy);
     expect(asked).toBe("/api/cities/delhi/stops/a%2Fb/routes");
     expect(answer.routes).toEqual([]);
+  });
+});
+
+describe("searchStops", () => {
+  it("sends what was typed as a query, encoded", async () => {
+    let asked = "";
+    const spy = (async (url: string) => {
+      asked = url;
+      return new Response(JSON.stringify({ city: "delhi", query: "x", total: 1, stops: [{ id: "s" }] }),
+        { status: 200 });
+    }) as unknown as typeof fetch;
+    const found = await searchStops("delhi", "गेट & 2", 8, {}, spy);
+    expect(asked).toBe(`/api/cities/delhi/stops?q=${encodeURIComponent("गेट")}+%26+2&limit=8`);
+    expect(found).toEqual({ total: 1, stops: [{ id: "s" }] });
   });
 });
 
