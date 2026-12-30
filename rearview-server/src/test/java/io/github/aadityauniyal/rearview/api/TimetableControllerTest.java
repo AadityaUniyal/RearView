@@ -113,6 +113,44 @@ class TimetableControllerTest {
     }
 
     @Test
+    void findsTheCitysStopsByName() {
+        Api.Answer answer = api.get("/api/cities/test-city/stops?q=stop%202");
+        assertEquals(200, answer.status(), answer.body());
+        JsonNode body = answer.json();
+        assertEquals("test-city", body.get("city").asString());
+        assertEquals("stop 2", body.get("query").asString());
+        assertEquals(1, body.get("total").asInt());
+        assertEquals(List.of("S2"), ids(body.get("stops")));
+        assertEquals(28.602, body.get("stops").get(0).get("latitude").asDouble(), 1e-9);
+
+        JsonNode all = api.get("/api/cities/test-city/stops?limit=2").json();
+        assertEquals(3, all.get("total").asInt(), "no query: every stop, counted");
+        assertEquals(List.of("S1", "S2"), ids(all.get("stops")));
+    }
+
+    @Test
+    void stopSearchLeavesOutStopsNoTripUses() {
+        StaticGtfs old = timetable.get();
+        Map<String, Stop> stops = new HashMap<>(old.stops());
+        stops.put("DEPOT", new Stop("DEPOT", "Stop depot", 28.7, 77.3));
+        timetable.set(new StaticGtfs(old.routes(), stops, old.trips(), old.stopTimes(), Map.of()));
+        JsonNode body = api.get("/api/cities/test-city/stops?q=stop").json();
+        assertEquals(List.of("S1", "S2", "S3"), ids(body.get("stops")));
+    }
+
+    @Test
+    void stopSearchRefusesLongQueriesAndOddLimits() {
+        Api.Answer longQuery = api.get("/api/cities/test-city/stops?q=" + "a".repeat(101));
+        assertEquals(400, longQuery.status());
+        assertEquals("q is at most 100 characters", longQuery.json().get("error").asString());
+        assertEquals(200, api.get("/api/cities/test-city/stops?q=" + "a".repeat(100)).status());
+        assertEquals(400, api.get("/api/cities/test-city/stops?limit=0").status());
+        assertEquals(400, api.get("/api/cities/test-city/stops?limit=101").status());
+        assertEquals(400, api.get("/api/cities/test-city/stops?limit=many").status());
+        assertEquals(404, api.get("/api/cities/atlantis/stops?q=a").status());
+    }
+
+    @Test
     void unknownCitiesAndRoutesAreNotFound() {
         Api.Answer city = api.get("/api/cities/atlantis/routes");
         assertEquals(404, city.status());

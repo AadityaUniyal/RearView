@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** A city's routes, and the stops on each, from its static GTFS. */
@@ -28,6 +29,13 @@ public class TimetableController {
     public record StopsView(String city, String routeId, List<DirectionView> directions) {
     }
 
+    /** The stops matching a search: {@code total} of them, of which {@code stops} are the best. */
+    public record CityStopsView(String city, String query, int total, List<StopView> stops) {
+    }
+
+    static final int MAX_QUERY = 100;
+    static final int MAX_LIMIT = 100;
+
     private final Timetables timetables;
 
     public TimetableController(Timetables timetables) {
@@ -39,6 +47,21 @@ public class TimetableController {
         TimetableIndex index = timetables.index(slug);
         return new RoutesView(slug, index.routes().stream().map(r -> new RouteView(r.id(), r.displayName(),
                 r.shortName(), r.longName(), r.type())).toList());
+    }
+
+    @GetMapping("/api/cities/{city}/stops")
+    public CityStopsView cityStops(@PathVariable("city") String slug,
+            @RequestParam(name = "q", defaultValue = "") String query,
+            @RequestParam(name = "limit", defaultValue = "20") int limit) {
+        if (query.length() > MAX_QUERY) {
+            throw new BadRequestException("q is at most " + MAX_QUERY + " characters");
+        }
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new BadRequestException("limit must be 1 to " + MAX_LIMIT);
+        }
+        StopSearch.Matches matches = timetables.index(slug).stopSearch().find(query, limit);
+        return new CityStopsView(slug, query, matches.total(), matches.stops().stream()
+                .map(s -> new StopView(s.id(), s.name(), s.latitude(), s.longitude())).toList());
     }
 
     @GetMapping("/api/cities/{city}/routes/{route}/stops")

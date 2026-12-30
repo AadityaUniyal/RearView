@@ -42,6 +42,7 @@ public final class TimetableIndex {
     private final Map<String, List<Direction>> directions = new HashMap<>();
     private final Map<String, Set<String>> stopsOnRoute = new HashMap<>();
     private final Optional<Bounds> bounds;
+    private final StopSearch stopSearch;
 
     public TimetableIndex(StaticGtfs gtfs) {
         this.gtfs = gtfs;
@@ -73,8 +74,10 @@ public final class TimetableIndex {
             });
             directions.put(routeId, List.copyOf(list));
         });
-        this.bounds = boundsOf(stopsOnRoute.values().stream().flatMap(Set::stream).distinct()
-                .map(gtfs.stops()::get).filter(Objects::nonNull).toList());
+        List<Stop> used = stopsOnRoute.values().stream().flatMap(Set::stream).distinct()
+                .map(gtfs.stops()::get).filter(Objects::nonNull).toList();
+        this.bounds = boundsOf(used);
+        this.stopSearch = new StopSearch(used);
     }
 
     /**
@@ -126,6 +129,11 @@ public final class TimetableIndex {
             return Optional.empty();
         }
         return Optional.of(directions.getOrDefault(routeId, List.of()));
+    }
+
+    /** The stops some trip calls at, searchable by name; stops no trip uses, such as depots, are left out. */
+    public StopSearch stopSearch() {
+        return stopSearch;
     }
 
     /** Whether any trip of a route calls at a stop, in any direction or pattern. */

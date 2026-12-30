@@ -175,7 +175,7 @@ has feeds for.
 The app is built around one screen: a commuter's stop, and how long they usually wait there. Why and how are in
 [APP.md](APP.md).
 
-- [ ] Stops endpoint for a whole city, with search by stop name
+- [x] Stops endpoint for a whole city, with search by stop name
 - [ ] Endpoint for the routes that serve a stop
 - [ ] Stop search box on the city page
 - [ ] Stop page: every route at the stop, with the usual wait for a chosen arrival time and weekday or weekend

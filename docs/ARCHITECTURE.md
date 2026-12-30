@@ -322,6 +322,7 @@ Measured against the simulator's true arrivals in [EVALUATION.md](EVALUATION.md)
 | --- | --- |
 | `GET /api/cities` | the cities served, by short name, with each one's time zone, number of routes, the area its buses' stops cover, and its feed's publisher and licence note |
 | `GET /api/cities/{city}/routes` | routes in the city's timetable, numbers in number order (2 before 10) |
+| `GET /api/cities/{city}/stops?q=&limit=20` | the city's stops whose names match `q`, words in any order and each the start of a word in the name, case ignored; names that start with `q` first, then by name. `total` counts every match, `stops` holds at most `limit` (1 to 100); a blank `q` lists every stop. Stops no trip calls at, such as depots, are left out |
 | `GET /api/cities/{city}/routes/{id}/stops` | stops on a route per direction, from its commonest stop pattern |
 | `GET /api/cities/{city}/routes/{id}/stops/{stopId}/reliability?weeks=4` | wait figures by weekday and local hour, per direction, over the last 1 to 26 weeks of finished hours |
 | `GET /api/cities/{city}/vehicles/{id}/track?from=&to=` | one vehicle's pings, oldest first, for replay: ISO-8601 times at most 24 hours apart, at most 17,280 points with `truncated` set when there were more |
