@@ -502,7 +502,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   none. Everything else goes to the network untouched: the API, other sites such as map tiles, anything but a
   GET, and Next.js's soft-navigation data. The admin area (`/admin`, `/api/admin`) is never read from or written
   to a cache, matched on the decoded, lower-case path so `/%61dmin` is caught too; a test loads `sw.js` in a
-  sandbox and checks this. A new release's worker clears the last release's caches when it takes over.
+  sandbox and checks this for every page under `src/app/admin` and every admin endpoint the server's
+  controllers map, so a new one cannot slip into a cache. Another checks the manifest against what Chrome asks
+  before it offers to install (a name, standalone display, a start page in scope, 192 and 512 pixel icons and
+  a maskable one), and that it lists only icons the app draws. A new release's worker clears the last release's caches when it takes over.
 - **Updates:** the first visit after a release installs its worker, which then waits, so a page already open
   keeps the files and caches it started with. While one waits, a bar at the foot of the screen says a new version
   is ready; its Reload button tells the waiting worker to take over (`SKIP_WAITING`) and reloads that tab once it

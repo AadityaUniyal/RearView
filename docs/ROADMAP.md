@@ -196,7 +196,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 - [x] Offline page for anything not in the cache
 - [x] Install button on Android, and "Add to Home Screen" instructions for iPhone
 - [x] A new version is offered on the next visit, without breaking a page already open
-- [ ] Web tests that check the manifest and that the service worker skips the admin area
+- [x] Web tests that check the manifest and that the service worker skips the admin area
 - [ ] Lighthouse in CI on the home and stop pages, with performance and accessibility budgets
 
 **Ends with:** RearView installs on an Android phone, opens full screen, and shows saved stops with no signal.
