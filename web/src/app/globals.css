@@ -1045,7 +1045,15 @@ button {
   border-color: var(--ink);
 }
 
-/* Saved stops on the home page, set apart from the city list below them. */
-.my-stops {
+/* Saved stops on the home page, set apart from the city list below them; the install offer likewise. */
+.my-stops,
+.install {
   margin-bottom: 20px;
+}
+
+.install button {
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }

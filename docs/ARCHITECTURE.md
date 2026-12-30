@@ -506,6 +506,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
 - **Offline page:** `/offline`, built ahead and kept by the worker when it installs, with every `/_next/static`
   file its HTML names. With no signal, a page that was never kept gets this page instead: it says so and still
   lists My stops with their last figures, as those live in the browser.
+- **Install offer:** on the home page under My stops. Where the browser offers to install the app (Chrome on
+  Android fires `beforeinstallprompt`), its banner is held back and an "Install RearView" button shown instead,
+  used once. On an iPhone or iPad, which offer no such button, it gives Safari's Share → Add to Home Screen steps.
+  Once installed, or when the page is already open as the app, it shows nothing.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for

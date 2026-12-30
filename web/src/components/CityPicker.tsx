@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, cities as loadCities, type Bounds, type City } from "../lib/api";
 import { boundsOf, cityPoints, matching, routeCount } from "../lib/cities";
 import MapView from "./MapView";
+import InstallApp from "./InstallApp";
 import MyStops from "./MyStops";
 
 type State = { kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; cities: City[] };
@@ -110,6 +111,7 @@ export default function CityPicker() {
         {state.kind === "ready" && state.cities.length > 0 && (
           <>
             <MyStops cities={state.cities} />
+            <InstallApp />
             <label className="search">
               <span>Find a city</span>
               <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}

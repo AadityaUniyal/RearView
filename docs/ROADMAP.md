@@ -194,7 +194,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 - [x] Service worker that serves the app's pages and assets from cache, and never caches the admin area
 - [x] Saved stops' figures cached for offline use, with the time they were fetched shown
 - [x] Offline page for anything not in the cache
-- [ ] Install button on Android, and "Add to Home Screen" instructions for iPhone
+- [x] Install button on Android, and "Add to Home Screen" instructions for iPhone
 - [ ] A new version is offered on the next visit, without breaking a page already open
 - [ ] Web tests that check the manifest and that the service worker skips the admin area
 - [ ] Lighthouse in CI on the home and stop pages, with performance and accessibility budgets
