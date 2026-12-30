@@ -485,6 +485,9 @@ before each build, because bundlers move MapLibre's module away from the worker 
   then fits a route or a city with an even margin, as nothing covers it. Wherever the screen is that narrow or is
   touched with a finger (a coarse pointer), every link, button, field and map zoom button is at least 44 pixels
   tall. The map's credit links stay small, as MapLibre draws them.
+- **Installing:** `src/app/manifest.ts` is served as `/manifest.webmanifest` and linked from every page. It
+  opens the home page full screen (`standalone`), and its title-bar and splash colours are the header's ink and
+  the page's paper, which a test reads from `globals.css` so the two cannot drift apart.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for
