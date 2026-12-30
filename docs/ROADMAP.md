@@ -170,6 +170,75 @@ has feeds for.
 - [ ] Interviews from [USERS.md](USERS.md), with results recorded there
 - [ ] Changes from the interviews
 
+## Phase 11: Stop-first answers
+
+The app is built around one screen: a commuter's stop, and how long they usually wait there. Why and how are in
+[APP.md](APP.md).
+
+- [ ] Stops endpoint for a whole city, with search by stop name
+- [ ] Endpoint for the routes that serve a stop
+- [ ] Stop search box on the city page
+- [ ] Stop page: every route at the stop, with the usual wait for a chosen arrival time and weekday or weekend
+- [ ] "If I arrive at" time picker on the stop page, kept in the page's URL so a link can be shared
+- [ ] Save a stop to "My stops" in the browser, with no account
+- [ ] "My stops" on the home page, each with its wait for the current time of day
+- [ ] Mobile layout for the city, route and stop pages: one column, tap targets of at least 44 pixels
+
+**Ends with:** a commuter goes from the home page to their stop's 8:40 weekday wait in two taps.
+
+## Phase 12: Installable app
+
+- [ ] Web app manifest with name, colours and start page
+- [ ] App icons, including a maskable icon
+- [ ] Service worker that serves the app's pages and assets from cache, and never caches the admin area
+- [ ] Saved stops' figures cached for offline use, with the time they were fetched shown
+- [ ] Offline page for anything not in the cache
+- [ ] Install button on Android, and "Add to Home Screen" instructions for iPhone
+- [ ] A new version is offered on the next visit, without breaking a page already open
+- [ ] Web tests that check the manifest and that the service worker skips the admin area
+- [ ] Lighthouse in CI on the home and stop pages, with performance and accessibility budgets
+
+**Ends with:** RearView installs on an Android phone, opens full screen, and shows saved stops with no signal.
+
+## Phase 13: Built for India
+
+- [ ] All page text moved into one messages file
+- [ ] Hindi translation, with a language switch kept in the browser
+- [ ] Low-data mode: on when the browser asks to save data, the map stays off until asked for
+- [ ] JavaScript size budget for each page, checked in CI
+- [ ] Accessibility audit with axe in the web tests, and the fixes it finds
+- [ ] Large-text and high-contrast check of the stop page
+
+**Ends with:** the stop page works in Hindi on a slow connection within its size budget.
+
+## Phase 14: Stops near me
+
+- [ ] Compact stop list for a city, downloaded once and cached
+- [ ] Nearest stops found in the browser from the phone's location, which is never sent to the server
+- [ ] `Permissions-Policy` allows location for RearView's own pages only, recorded in [SECURITY.md](SECURITY.md)
+- [ ] A clear message when location is refused or unavailable, with stop search offered instead
+
+**Ends with:** a commuter standing at a stop sees it at the top of the list without typing.
+
+## Phase 15: Play Store
+
+- [ ] Digital Asset Links file served from `/.well-known/assetlinks.json`
+- [ ] Trusted Web Activity project made with Bubblewrap, with its signing key kept out of the repository
+- [ ] Store listing text and screenshots, stating that RearView is unofficial
+- [ ] Release on the Play Store (the project owner creates the Play Console account and accepts its terms)
+
+**Ends with:** RearView can be installed from the Play Store, running the same code as the website.
+
+## Phase 16: Prove it
+
+- [ ] Anonymous daily counts of visits, installs and saved stops, kept on RearView's own server, with no cookies
+      or IDs
+- [ ] Feedback link on every page
+- [ ] Usability test with 5 commuters, with results recorded in [APP.md](APP.md)
+- [ ] Changes from the usability test
+
+**Ends with:** measured answers to the questions in [APP.md](APP.md#how-we-will-know-it-worked).
+
 ## Later: replication
 
 Replicating ingest with Raft, so a node can die without losing pings, is a separate project built on Sediment.
