@@ -45,10 +45,7 @@ describe("paddingBeside", () => {
     expect(padding.left + padding.right).toBeLessThan(1200);
   });
 
-  it("keeps clear of a panel along the bottom of a phone", () => {
-    const padding = paddingBeside(375, 700, true);
-    expect(padding.left).toBe(24);
-    expect(padding.bottom).toBe(425);
-    expect(padding.top + padding.bottom).toBeLessThan(700);
+  it("leaves an even margin on a phone, where the panel is below the map", () => {
+    expect(paddingBeside(375, 300, true)).toEqual({ top: 24, right: 24, bottom: 24, left: 24 });
   });
 });

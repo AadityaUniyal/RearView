@@ -480,6 +480,11 @@ before each build, because bundlers move MapLibre's module away from the worker 
   the server; clearing the browser's data forgets them. A browser that will not store anything still works,
   without keeping the list. The home page lists them above the cities, each with the shortest usual wait of
   any route there at this hour of a weekday or a weekend on its city's clocks: one `/waits` request per stop.
+- **Phones:** at 560 pixels wide or less, a page is one column that scrolls as a whole: the map takes the top
+  42% of the screen and the panel follows it, instead of floating over the map and hiding half of it. The map
+  then fits a route or a city with an even margin, as nothing covers it. Wherever the screen is that narrow or is
+  touched with a finger (a coarse pointer), every link, button, field and map zoom button is at least 44 pixels
+  tall. The map's credit links stay small, as MapLibre draws them.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for

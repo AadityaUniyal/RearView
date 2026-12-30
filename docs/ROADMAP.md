@@ -183,7 +183,7 @@ The app is built around one screen: a commuter's stop, and how long they usually
 - [x] "If I arrive at" time picker on the stop page, kept in the page's URL so a link can be shared
 - [x] Save a stop to "My stops" in the browser, with no account
 - [x] "My stops" on the home page, each with its wait for the current time of day
-- [ ] Mobile layout for the city, route and stop pages: one column, tap targets of at least 44 pixels
+- [x] Mobile layout for the city, route and stop pages: one column, tap targets of at least 44 pixels
 
 **Ends with:** a commuter goes from the home page to their stop's 8:40 weekday wait in two taps.
 

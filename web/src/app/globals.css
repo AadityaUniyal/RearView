@@ -195,11 +195,82 @@ button {
   outline-offset: 2px;
 }
 
+/*
+ * On a phone, one column: the map across the top, then the panel in the page's own flow, so the page scrolls as a
+ * whole instead of a small card scrolling over the map.
+ */
 @media (max-width: 560px) {
+  .page {
+    height: auto;
+  }
+
+  .map-page {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .map-page .map {
+    height: 42vh;
+    min-height: 220px;
+  }
+
   .panel {
-    top: auto;
-    bottom: 16px;
-    max-height: 55%;
+    position: static;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .doc {
+    height: auto;
+    overflow: visible;
+  }
+}
+
+/* Every control at least 44 pixels tall where it is tapped with a finger. */
+@media (max-width: 560px), (pointer: coarse) {
+  .choices a {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .stops a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .back,
+  .brand,
+  .top-link,
+  .link-button,
+  .way,
+  .action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .toggle button,
+  .weeks select,
+  input[type="search"],
+  .live-switch {
+    min-height: 44px;
+  }
+
+  .live-switch input {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* MapLibre's own sheet loads later, so outrank it rather than tie. */
+  .map .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
   }
 }
 
