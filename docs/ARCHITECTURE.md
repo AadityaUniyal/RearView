@@ -475,6 +475,10 @@ before each build, because bundlers move MapLibre's module away from the worker 
   new. The usual wait averages that hour's figures over the matching days, each
   day counted as many times as it has hours measured. Each route's figures are fetched four at a time, and a
   line links to the route's heatmap at this stop.
+- **My stops:** a stop page's "Save to My stops" button keeps the stop's city, id and name in the browser's
+  `localStorage` (`rearview.myStops`), newest first and at most 20. There is no account and nothing is sent to
+  the server; clearing the browser's data forgets them. A browser that will not store anything still works,
+  without keeping the list.
 - **Wait heatmap:** at the chosen stop, a weekday × hour grid of the typical wait or the worst week's wait, over the
   last 1, 4, 12 or 26 weeks, in the city's own hours. Weekdays run across and hours down, so it fits a phone.
   Waits fall in five bands (under 5, 5–10, 10–20, 20–30, 30 minutes or more) shaded in one blue, darker for

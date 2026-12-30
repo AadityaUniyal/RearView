@@ -9,6 +9,7 @@ import {
   arrivalQuery, cityClock, clockTime, dayTypeOf, inBatches, parseArrival, waitLines, type Arrival, type DayType,
   type StopRoutes,
 } from "../lib/stop";
+import SaveStopButton from "./SaveStopButton";
 
 /** How many weeks back the usual wait is taken from. */
 const WEEKS = 4;
@@ -133,6 +134,7 @@ export default function StopView({ city: slug, stopId }: { city: string; stopId:
         {city.name}
       </Link>
       <h1>{stop.stop.name}</h1>
+      <SaveStopButton stop={{ city: slug, stopId: stop.stop.id, name: stop.stop.name }} />
       <form className="arrival" onSubmit={(e) => e.preventDefault()}>
         <label>
           <span>If I arrive at</span>

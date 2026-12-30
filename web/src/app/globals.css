@@ -954,3 +954,22 @@ button {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+/* Saving a stop: a plain button, filled once the stop is in My stops. */
+.save-stop {
+  min-height: 44px;
+  margin: 0 0 12px;
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.save-stop[aria-pressed="true"] {
+  color: var(--card);
+  background: var(--ink);
+  border-color: var(--ink);
+}
